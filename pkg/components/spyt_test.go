@@ -13,6 +13,7 @@ import (
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apiproxy"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/labeller"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/testutil"
+	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/ytcluster"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/ytconfig"
 )
 
@@ -33,7 +34,7 @@ func TestSpytSyncClusterState(t *testing.T) {
 			ytsaurus := testutil.BuildMinimalYtsaurus("test", "test-ytsaurus")
 			ytsaurus.Status.State = tt.state
 			resource := &ytv1.Spyt{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "spyt"}}
-			cfgen := ytconfig.NewLocalNodeGenerator(&ytsaurus, resource.Name, "cluster.local")
+			cfgen := ytconfig.NewLocalNodeGenerator(ytcluster.NewCluster(&ytsaurus), resource.Name, "cluster.local")
 			spyt := NewSpyt(cfgen, apiproxy.NewSpyt(resource, nil, nil, nil), &ytsaurus)
 
 			status, err := spyt.Sync(t.Context(), true)

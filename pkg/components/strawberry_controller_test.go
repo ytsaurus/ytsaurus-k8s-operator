@@ -56,8 +56,8 @@ func TestStrawberryControllerBuildDeploymentResources(t *testing.T) {
 			}
 			originalResources := ytsaurus.Spec.StrawberryController.Resources.DeepCopy()
 
-			cfgen := ytconfig.NewGenerator(&ytsaurus, "cluster.local")
 			proxy := apiproxy.NewYtsaurus(&ytsaurus, nil, nil, nil)
+			cfgen := ytconfig.NewGenerator(proxy.Cluster, "cluster.local")
 			strawberry := NewStrawberryController(cfgen, proxy, nil, nil, nil)
 			strawberry.buildDeployment()
 
