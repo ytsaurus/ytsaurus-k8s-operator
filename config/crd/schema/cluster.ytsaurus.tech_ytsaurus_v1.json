@@ -41583,7 +41583,7 @@
                 ],
                 "properties": {
                   "name": {
-                    "description": "Name of the environment variable. Must be a C_IDENTIFIER.",
+                    "description": "Name of the environment variable.",
                     "type": "string"
                   },
                   "value": {
@@ -41630,6 +41630,35 @@
                           },
                           "fieldPath": {
                             "description": "Path of the field to select in the specified API version.",
+                            "type": "string"
+                          }
+                        },
+                        "x-kubernetes-map-type": "atomic"
+                      },
+                      "fileKeyRef": {
+                        "description": "FileKeyRef selects a key of the env file.",
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "path",
+                          "volumeName"
+                        ],
+                        "properties": {
+                          "key": {
+                            "description": "The key within the env file. An invalid key will prevent the pod from starting.",
+                            "type": "string"
+                          },
+                          "optional": {
+                            "description": "Specify whether the file or its key must be defined.",
+                            "type": "boolean",
+                            "default": false
+                          },
+                          "path": {
+                            "description": "The path within the volume from which to select the file.",
+                            "type": "string"
+                          },
+                          "volumeName": {
+                            "description": "The name of the volume mount containing the env file.",
                             "type": "string"
                           }
                         },

@@ -18,12 +18,10 @@ package validators
 
 import (
 	"context"
-	"fmt"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
@@ -57,7 +55,7 @@ func (r *Results) Warning(err error) {
 	r.Warnings = append(r.Warnings, err)
 }
 
-// customValidator implements admission.CustomValidator
+// customValidator implements admission.Validator[T].
 type customValidator[T client.Object] struct {
 	Log       logr.Logger
 	Client    client.Client
@@ -79,39 +77,22 @@ func (r *customValidator[T]) SetupWebhookWithManager(mgr ctrl.Manager) error {
 	}
 
 	r.Log = logf.Log.WithName(r.ObjectGVK.Kind + "-validator")
-	return ctrl.NewWebhookManagedBy(mgr).
-		For(object).
+	return ctrl.NewWebhookManagedBy(mgr, object).
 		WithValidator(r).
 		Complete()
 }
 
-func (r *customValidator[T]) ValidateCreate(ctx context.Context, obj runtime.Object) (admission.Warnings, error) {
-	newObject, ok := obj.(T)
-	if !ok {
-		return nil, fmt.Errorf("expected a %v but got a %T", r.ObjectGVK, obj)
-	}
+func (r *customValidator[T]) ValidateCreate(ctx context.Context, newObject T) (admission.Warnings, error) {
 	r.Log.Info("validate create", "name", newObject.GetName())
 	return r.evaluateValidation(ctx, newObject, r.nilObject, newObject.GetName())
 }
 
-func (r *customValidator[T]) ValidateUpdate(ctx context.Context, oldObj, newObj runtime.Object) (admission.Warnings, error) {
-	oldObject, ok := oldObj.(T)
-	if !ok {
-		return nil, fmt.Errorf("expected a %v but got a %T", r.ObjectGVK, oldObj)
-	}
-	newObject, ok := newObj.(T)
-	if !ok {
-		return nil, fmt.Errorf("expected a %v but got a %T", r.ObjectGVK, newObj)
-	}
+func (r *customValidator[T]) ValidateUpdate(ctx context.Context, oldObject, newObject T) (admission.Warnings, error) {
 	r.Log.Info("validate update", "name", oldObject.GetName())
 	return r.evaluateValidation(ctx, newObject, oldObject, newObject.GetName())
 }
 
-func (r *customValidator[T]) ValidateDelete(ctx context.Context, oldObj runtime.Object) (admission.Warnings, error) {
-	oldObject, ok := oldObj.(T)
-	if !ok {
-		return nil, fmt.Errorf("expected a %v but got a %T", r.ObjectGVK, oldObj)
-	}
+func (r *customValidator[T]) ValidateDelete(ctx context.Context, oldObject T) (admission.Warnings, error) {
 	r.Log.Info("validate delete", "name", oldObject.GetName())
 	return r.evaluateValidation(ctx, r.nilObject, oldObject, oldObject.GetName())
 }
