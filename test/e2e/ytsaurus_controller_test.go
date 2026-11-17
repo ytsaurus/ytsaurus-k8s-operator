@@ -2177,6 +2177,7 @@ exec "$@"`
 
 				body, err := io.ReadAll(rsp.Body)
 				Expect(err).Should(Succeed())
+				Expect(rsp.Body.Close()).To(Succeed())
 
 				Expect(json.Valid(body)).Should(BeTrueBecause("monitoring response body should be valid JSON"))
 

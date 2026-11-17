@@ -35718,8 +35718,7 @@ spec:
                         in a Container.
                       properties:
                         name:
-                          description: Name of the environment variable. Must be a
-                            C_IDENTIFIER.
+                          description: Name of the environment variable.
                           type: string
                         value:
                           description: |-
@@ -35761,6 +35760,32 @@ spec:
                                   type: string
                               required:
                               - fieldPath
+                              type: object
+                              x-kubernetes-map-type: atomic
+                            fileKeyRef:
+                              description: FileKeyRef selects a key of the env file.
+                              properties:
+                                key:
+                                  description: The key within the env file. An invalid
+                                    key will prevent the pod from starting.
+                                  type: string
+                                optional:
+                                  default: false
+                                  description: Specify whether the file or its key
+                                    must be defined.
+                                  type: boolean
+                                path:
+                                  description: The path within the volume from which
+                                    to select the file.
+                                  type: string
+                                volumeName:
+                                  description: The name of the volume mount containing
+                                    the env file.
+                                  type: string
+                              required:
+                              - key
+                              - path
+                              - volumeName
                               type: object
                               x-kubernetes-map-type: atomic
                             resourceFieldRef:

@@ -274,7 +274,7 @@ var _ = Describe("Test for Ytsaurus webhooks", func() {
 		})
 
 		It("Should not accept a Ytsaurus resource with EnableAntiAffinity flag set in different spec fields", func() {
-			ytsaurus.Spec.PrimaryMasters.EnableAntiAffinity = ptr.To(true) //nolint:staticcheck //deprecated
+			ytsaurus.Spec.PrimaryMasters.EnableAntiAffinity = ptr.To(true) //nolint:staticcheck // Deprecated.
 			Expect(k8sClient.Create(ctx, ytsaurus)).To(MatchError(ContainSubstring("EnableAntiAffinity is deprecated, use Affinity instead")))
 		})
 

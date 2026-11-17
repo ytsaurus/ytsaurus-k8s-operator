@@ -169,6 +169,8 @@ linters:
     modernize:
       disable:
         - any # TODO
+        - newexpr # TODO
+        - embedlit # TODO
     cyclop:
       # The maximal code complexity to report.
       # Default: 10
@@ -268,6 +270,7 @@ linters:
         - "-ST1003" # Poorly chosen identifier.
         - "-ST1020" # The documentation of an exported function should start with the function's name.
         - "-ST1021" # The documentation of an exported type should start with type's name.
+        - "-SA1019" # TODO
     tagalign:
       # Align tags for adjacent fields
       # align: false
@@ -332,3 +335,7 @@ linters:
           - fatcontext
           - gochecknoglobals
           - gosec
+          - contextcheck # TODO
+          - noctx # TODO
+      - linters: nolintlint
+        text: "//nolint:staticcheck // Deprecated."

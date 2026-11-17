@@ -47,7 +47,7 @@ YTSAURUS_SPEC ?= config/samples/cluster_v1_cri.yaml
 ENVTEST_K8S_VERSION ?= 1.24.2
 
 ## https://github.com/cert-manager/cert-manager
-CERT_MANAGER_VERSION ?= v1.19.5
+CERT_MANAGER_VERSION ?= v1.20.5
 
 ## https://github.com/cert-manager/trust-manager
 TRUST_MANAGER_VERSION ?= v0.22.1
@@ -584,32 +584,39 @@ release: ## Release operator docker image and helm chart.
 
 ##@ Build Dependencies
 
+govulncheck:
+	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
 ## Location to install dependencies to.
 LOCALBIN ?= $(shell pwd)/bin
 $(LOCALBIN):
 	mkdir -p "$(LOCALBIN)"
 
 upgrade-tools: ## Upgrade all tools to their latest version
-	go get -modfile=tool/go.mod tool
-	go get -modfile=tool/golangci-lint/go.mod tool
+	go -C tool get -u tool
+	go -C tool/golangci-lint get -u tool
+
+tidy:
+	go mod tidy
+	go -C api mod tidy
+	go -C tool mod tidy
+	go -C tool/golangci-lint mod tidy
+	go work sync
 
 install-tools: $(LOCALBIN) ## Install all tools into $LOCALBIN
-	GOBIN=${LOCALBIN} go install -modfile=tool/go.mod tool
-	GOBIN=${LOCALBIN} go install -modfile=tool/golangci-lint/go.mod tool
-
-GO_TOOL_EXEC = go tool -modfile=${CURDIR}/tool/go.mod
+	GOBIN=${LOCALBIN} go install tool
 
 # Tool Binaries
 KUBECTL         ?= kubectl --context $(KIND_KUBE_CONTEXT)
 HELM            ?= helm --kube-context $(KIND_KUBE_CONTEXT)
-KUSTOMIZE       ?= ${GO_TOOL_EXEC} kustomize
-CONTROLLER_GEN  ?= ${GO_TOOL_EXEC} controller-gen
-ENVTEST         ?= ${GO_TOOL_EXEC} setup-envtest
-GOLANGCI_LINT   ?= go tool -modfile=${CURDIR}/tool/golangci-lint/go.mod golangci-lint
-GINKGO          ?= ${GO_TOOL_EXEC} ginkgo
-CRD_REF_DOCS    ?= ${GO_TOOL_EXEC} crd-ref-docs
-KIND            ?= ${GO_TOOL_EXEC} kind
-YQ              ?= ${GO_TOOL_EXEC} yq
+KUSTOMIZE       ?= go tool kustomize
+CONTROLLER_GEN  ?= go tool controller-gen
+ENVTEST         ?= go tool setup-envtest
+GOLANGCI_LINT   ?= go tool golangci-lint
+GINKGO          ?= go tool ginkgo
+CRD_REF_DOCS    ?= go tool crd-ref-docs
+KIND            ?= go tool kind
+YQ              ?= go tool yq
 
 .PHONY: envtest-assets
 envtest-assets: $(LOCALBIN) ## Download envtest assets.

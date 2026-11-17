@@ -13,7 +13,7 @@ helm_chart="oci://ghcr.io/ytsaurus/ytop-chart"
 cluster_spec="config/samples/cluster_v1_local.yaml"
 cluster_name="minisaurus"
 
-KIND="go tool -modfile=tool/go.mod kind"
+KIND="go tool kind"
 
 print_usage() {
     cat << EOF
