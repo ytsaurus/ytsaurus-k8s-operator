@@ -21,6 +21,7 @@ import (
 type ComponentManager struct {
 	ytsaurus      *apiProxy.Ytsaurus
 	allComponents []components.Component
+	clusterClient *components.YtsaurusClient
 	status        ComponentManagerStatus
 
 	getHeaterStatus func(ytv1.Component) components.ComponentStatus
@@ -225,6 +226,7 @@ func NewComponentManager(
 	return &ComponentManager{
 		ytsaurus:        ytsaurus,
 		allComponents:   allComponents,
+		clusterClient:   yc,
 		getHeaterStatus: getHeaterStatus,
 	}, nil
 }
@@ -303,16 +305,18 @@ func (cm *ComponentManager) FetchStatus(ctx context.Context) error {
 			cm.status.started = append(cm.status.started, component.GetComponent())
 			cm.status.allReady = false
 			cm.status.allRunning = false
-		case components.SyncStatusPending, components.SyncStatusUpdating:
-			cm.status.pending = append(cm.status.pending, component.GetComponent())
+		case components.SyncStatusPending, components.SyncStatusUpdating, components.SyncStatusBlocked:
+			if status.SyncStatus == components.SyncStatusBlocked {
+				cm.status.blocked = append(cm.status.blocked, component.GetComponent())
+			} else {
+				cm.status.pending = append(cm.status.pending, component.GetComponent())
+			}
 			cm.status.allReady = false
 			cm.status.allRunning = false
-			cm.status.allStarted = false
-		case components.SyncStatusBlocked:
-			cm.status.blocked = append(cm.status.blocked, component.GetComponent())
-			cm.status.allReady = false
-			cm.status.allRunning = false
-			cm.status.allStarted = false
+			// A pending post-update job may itself need the shared Cypress or tablet recovery step.
+			if group := cm.ytsaurus.GetGroupProgress(component.GetComponent()); group == nil || group.PostUpdateState == ytv1.UpdateStateUndefined {
+				cm.status.allStarted = false
+			}
 		default:
 			return fmt.Errorf("component %v has unknown sync status: %v", component.GetFullName(), status.SyncStatus)
 		}
@@ -436,13 +440,32 @@ func (cm *ComponentManager) observeComponent(ctx context.Context, c components.C
 			return components.ComponentStatusBlocked("Waiting for master recovery"), nil
 		}
 	}
-	return c.Sync(ctx, true)
+	progress := cm.ytsaurus.GetGroupProgress(c.GetComponent())
+	if progress != nil && progress.PostUpdateState != ytv1.UpdateStateUndefined {
+		if status := cm.clusterClient.PostUpdateDependencies(ctx, c.GetType()); !status.IsReady() {
+			return status, nil
+		}
+	}
+	status, err := c.Sync(ctx, true)
+	if err == nil && (status.IsReady() || status.SyncStatus == components.SyncStatusStarted) &&
+		progress != nil && progress.Phase == ytv1.ComponentUpdatePhaseCreating && cm.ytsaurus.UsesGroupPostUpdates() &&
+		cm.nextPostUpdateState(progress.Type) != ytv1.UpdateStateUndefined {
+		// A Started pod from the previous template must not launch the new migration.
+		if workload, ok := c.(interface {
+			WorkloadRevisionUpdated(ctx context.Context) (bool, error)
+		}); ok {
+			current, err := workload.WorkloadRevisionUpdated(ctx)
+			if err != nil || !current {
+				return components.ComponentStatusWaitingFor("pods on the target revision"), err
+			}
+		}
+	}
+	return status, err
 }
 
 func (cm *ComponentManager) recordGroupError(c components.Component, err error) bool {
-	state := cm.ytsaurus.GetUpdateState()
 	p := cm.ytsaurus.GetGroupProgress(c.GetComponent())
-	if p == nil || (state != ytv1.UpdateStateWaitingForPodsRemoval && state != ytv1.UpdateStateWaitingForPodsCreation) {
+	if p == nil || !cm.reconcilingGroupWorkloads() {
 		return false
 	}
 	if cm.groupErrors == nil {

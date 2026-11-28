@@ -108,6 +108,20 @@ A `class: Everything` plan can update masters and other components in the same b
 In `ExceptMasters` maintenance, an unnamed `Master` selector matches all master
 cells so the operator can coordinate their snapshots and restarts.
 
+For ordinary updates, `status.updateStatus.groupProgress` records the phase of
+each selected component group. When its target pods have started, a group with
+follow-up work keeps `phase: WorkloadStarted` and records its next step in
+`postUpdateState`. For example, QueryTracker can finish its state migration
+while a scheduler waits for manual pod deletion. QueueAgent state, the
+scheduler operations archive and YQL environment setup follow the same rule.
+The `UPDATINGCOMPONENTS` column shows the step until the group finishes.
+
+The cluster-wide `status.updateStatus.state` can still show
+`WaitingForPodsRemoval` during those jobs. A changed Cypress patch or tablet
+cells awaiting recovery can delay jobs that need them. After shared recovery,
+`WaitingForComponentPostUpdates` waits for any outstanding group jobs. Batches
+that include masters retain their coordinated recovery and migration order.
+
 ## Cluster Maintenance
 
 Set [`spec.clusterMaintenance.shutdown`](api.md#clustershutdown) to temporarily shutdown

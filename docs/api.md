@@ -663,6 +663,7 @@ _Appears in:_
 | `strategy` _[ComponentUpdateStrategy](#componentupdatestrategy)_ | Strategy selected when this group entered the update. Omitted for legacy bulk updates. |  |  |
 | `targetRevision` _string_ | Revision of the workload targeted by this group update. |  |  |
 | `phase` _[ComponentUpdatePhase](#componentupdatephase)_ |  |  | Enum: [Pending Removing Creating Replacing WorkloadStarted] <br /> |
+| `postUpdateState` _[UpdateState](#updatestate)_ | Current post-update step for this group after its workload has started. |  |  |
 | `reason` _string_ | Current reason the group is waiting for its next step. |  |  |
 
 
@@ -3231,6 +3232,7 @@ _Underlying type:_ _string_
 
 
 _Appears in:_
+- [ComponentUpdateProgress](#componentupdateprogress)
 - [UpdateStatus](#updatestatus)
 
 | Field | Description |
@@ -3260,6 +3262,7 @@ _Appears in:_
 | `WaitingForMasterCellsCompletion` |  |
 | `WaitingForCypressPatch` |  |
 | `WaitingForTabletCellsRecovery` |  |
+| `WaitingForComponentPostUpdates` |  |
 | `WaitingForOpArchiveUpdate` |  |
 | `WaitingForSidecarsInitializingPrepare` |  |
 | `WaitingForSidecarsInitialize` |  |

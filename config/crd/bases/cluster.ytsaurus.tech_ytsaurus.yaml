@@ -38125,6 +38125,10 @@ spec:
                           - Replacing
                           - WorkloadStarted
                           type: string
+                        postUpdateState:
+                          description: Current post-update step for this group after
+                            its workload has started.
+                          type: string
                         reason:
                           description: Current reason the group is waiting for its
                             next step.

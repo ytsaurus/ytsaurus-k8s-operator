@@ -149,32 +149,60 @@ func (c *Ytsaurus) GetGroupProgress(component ytv1.Component) *ytv1.ComponentUpd
 	return nil
 }
 
-// GetComponentUpdateState selects the workload action for this group. Cluster-wide
-// preparation, master recovery and post-update steps retain their original order.
+// UsesGroupPostUpdates reports whether component groups can run their own
+// post-update steps. Master updates and maintenance use the coordinated flow.
+func (c *Ytsaurus) UsesGroupPostUpdates() bool {
+	if len(c.ytsaurus.Status.UpdateStatus.GroupProgress) == 0 || c.GetClusterMaintenance().Shutdown != ytv1.ClusterShutdownNone {
+		return false
+	}
+	return !c.updatingMasters()
+}
+
+func (c *Ytsaurus) updatingMasters() bool {
+	for _, component := range c.GetUpdatingComponents() {
+		if component.Type == consts.MasterType {
+			return true
+		}
+	}
+	return false
+}
+
+// GetComponentUpdateState selects the group's workload or post-update step
+// while the cluster coordinates the rest of the batch.
 func (c *Ytsaurus) GetComponentUpdateState(component ytv1.Component) ytv1.UpdateState {
 	state := c.GetUpdateState()
-	if state != ytv1.UpdateStateWaitingForPodsRemoval && state != ytv1.UpdateStateWaitingForPodsCreation {
-		return state
-	}
-	progress := c.GetGroupProgress(component)
-	if progress == nil || c.GetClusterMaintenance().Shutdown == ytv1.ClusterShutdownExceptMasters {
-		return state
-	}
-	// A batch containing a master (including Everything) follows the shared
-	// removal, master recovery and creation steps for every selected workload.
-	for _, selected := range c.GetUpdatingComponents() {
-		if selected.Type == consts.MasterType {
+	switch state {
+	case ytv1.UpdateStateWaitingForPodsRemoval, ytv1.UpdateStateWaitingForPodsCreation:
+		// Master recovery and master-cell maintenance use the shared pod phases.
+		if c.GetClusterMaintenance().Shutdown == ytv1.ClusterShutdownExceptMasters || c.updatingMasters() {
 			return state
 		}
+	case ytv1.UpdateStateWaitingForCypressPatch, ytv1.UpdateStateWaitingForTabletCellsRecovery, ytv1.UpdateStateWaitingForComponentPostUpdates:
+		if !c.UsesGroupPostUpdates() {
+			return state
+		}
+	default:
+		return state
+	}
+
+	progress := c.GetGroupProgress(component)
+	if progress == nil {
+		return state
 	}
 	switch progress.Phase {
 	case ytv1.ComponentUpdatePhasePending, ytv1.ComponentUpdatePhaseRemoving, ytv1.ComponentUpdatePhaseReplacing:
 		return ytv1.UpdateStateWaitingForPodsRemoval
-	case ytv1.ComponentUpdatePhaseCreating, ytv1.ComponentUpdatePhaseWorkloadStarted:
+	case ytv1.ComponentUpdatePhaseCreating:
 		return ytv1.UpdateStateWaitingForPodsCreation
-	default:
-		return state
+	case ytv1.ComponentUpdatePhaseWorkloadStarted:
+		if progress.PostUpdateState != ytv1.UpdateStateUndefined && c.GetClusterMaintenance().Shutdown == ytv1.ClusterShutdownNone {
+			return progress.PostUpdateState
+		}
+		if state == ytv1.UpdateStateWaitingForPodsRemoval {
+			return ytv1.UpdateStateWaitingForPodsCreation
+		}
 	}
+	return state
 }
 
 func (c *Ytsaurus) IsUpdateStatusConditionTrue(condition string) bool {
@@ -198,7 +226,6 @@ func (c *Ytsaurus) SetUpdateStatusCondition(ctx context.Context, condition metav
 
 func (c *Ytsaurus) SetUpdatingComponents(canUpdate []ytv1.Component) {
 	c.ytsaurus.Status.UpdateStatus.UpdatingComponents = canUpdate
-	c.ytsaurus.Status.UpdateStatus.UpdatingComponentsSummary = BuildComponentsSummary(canUpdate)
 }
 
 // ShouldRunGroupPreChecks uses the admitted group's policy even if the plan changes.
@@ -299,59 +326,56 @@ func (c *Ytsaurus) GetUpdateStateCompleteCondition(updateState ytv1.UpdateState)
 }
 
 func BuildComponentsSummary(components []ytv1.Component) string {
-	if len(components) == 0 {
+	var names []string
+	for _, component := range components {
+		names = append(names, shortLabeller(component).GetComponentShortName())
+	}
+	return formatComponentNames(names)
+}
+
+func shortLabeller(component ytv1.Component) *labeller.Labeller {
+	return (&labeller.Labeller{UseShortNames: true}).ForComponent(component.Type, component.Name)
+}
+
+func formatComponentNames(names []string) string {
+	if len(names) == 0 {
 		return ""
 	}
-	var componentNames []string
-	for _, comp := range components {
-		name := getLabelerComponentName(comp)
-		componentNames = append(componentNames, name)
-	}
-	return "{" + strings.Join(componentNames, " ") + "}"
+	return "{" + strings.Join(names, " ") + "}"
 }
 
-func getComponentLabeler(component ytv1.Component) *labeller.Labeller {
-	l := (&labeller.Labeller{}).ForComponent(component.Type, component.Name)
-	return l
+func (c *Ytsaurus) UpdateStatus(ctx context.Context) error {
+	c.refreshUpdatingComponentsSummary()
+	return c.APIProxy.UpdateStatus(ctx)
 }
 
-func getLabelerComponentName(component ytv1.Component) string {
-	l := getComponentLabeler(component)
-	l.UseShortNames = true
-	return l.GetComponentShortName()
-}
-
-// UpdateOnDeleteComponentsSummary updates the UpdatingComponentsSummary with waiting time information
-// for components in OnDelete mode
-func (c *Ytsaurus) UpdateOnDeleteComponentsSummary(ctx context.Context, waitingOnDeleteConditionType string, includeWaitinDuration bool) {
-	if c.GetUpdateState() != ytv1.UpdateStateWaitingForPodsRemoval {
-		return
-	}
-
-	var summaryParts []string
-
-	// Find all components that are waiting on delete
-	for _, component := range c.GetResource().Status.UpdateStatus.UpdatingComponents {
-		condition := meta.FindStatusCondition(c.GetResource().Status.UpdateStatus.Conditions, waitingOnDeleteConditionType)
-
-		if condition != nil && condition.Status == "True" {
-			componentName := getLabelerComponentName(component)
-			if includeWaitinDuration {
-				waitingDuration := time.Since(condition.LastTransitionTime.Time)
-				summaryParts = append(summaryParts, fmt.Sprintf("{%s (waiting %s)}",
-					componentName,
-					waitingDuration.Truncate(time.Second).String()))
-				metrics.ObserveOnDeleteWait(c.GetResource().Name, c.GetResource().Namespace, componentName, &condition.LastTransitionTime)
-			} else {
-				summaryParts = append(summaryParts, fmt.Sprintf("{%s}", componentName))
-				metrics.ObserveOnDeleteWait(c.GetResource().Name, c.GetResource().Namespace, componentName, nil)
-			}
+// Show outstanding workloads and post-update steps while retaining the full
+// admitted batch for reconciliation.
+func (c *Ytsaurus) refreshUpdatingComponentsSummary() {
+	var names []string
+	for _, component := range c.GetUpdatingComponents() {
+		l := shortLabeller(component)
+		name := l.GetComponentShortName()
+		var waitingSince *metav1.Time
+		waiting := c.GetUpdateStatusCondition(l.GetWaitingOnDeleteUpdateCondition())
+		if waiting != nil && waiting.Status == metav1.ConditionTrue && c.IsUpdating() &&
+			c.GetComponentUpdateState(component) == ytv1.UpdateStateWaitingForPodsRemoval &&
+			!c.IsUpdateStatusConditionTrue(l.GetPodsUpdatedCondition()) {
+			waitingSince = &waiting.LastTransitionTime
 		}
-	}
+		metrics.ObserveOnDeleteWait(c.ytsaurus.Name, c.ytsaurus.Namespace, name, waitingSince)
 
-	if len(summaryParts) > 0 {
-		c.GetResource().Status.UpdateStatus.UpdatingComponentsSummary = strings.Join(summaryParts, ", ")
+		if group := c.GetGroupProgress(component); group != nil && group.Phase == ytv1.ComponentUpdatePhaseWorkloadStarted {
+			if group.PostUpdateState == ytv1.UpdateStateUndefined {
+				continue
+			}
+			name = fmt.Sprintf("%s (%s)", name, group.PostUpdateState)
+		} else if waitingSince != nil {
+			name = fmt.Sprintf("%s (waiting %s)", name, time.Since(waitingSince.Time).Truncate(time.Second))
+		}
+		names = append(names, name)
 	}
+	c.ytsaurus.Status.UpdateStatus.UpdatingComponentsSummary = formatComponentNames(names)
 }
 
 func (c *Ytsaurus) GetImageHeater(target string) *ytv1.ComponentUpdateSelector {

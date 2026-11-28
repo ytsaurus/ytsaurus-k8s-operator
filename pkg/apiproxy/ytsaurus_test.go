@@ -2,6 +2,8 @@ package apiproxy
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -35,6 +37,51 @@ func TestComponentUpdateState(t *testing.T) {
 	require.Equal(t, ytv1.UpdateStateWaitingForMasterReady, owner.GetComponentUpdateState(master))
 	update.State = ytv1.UpdateStateWaitingForPodsCreation
 	require.Equal(t, ytv1.UpdateStateWaitingForPodsCreation, owner.GetComponentUpdateState(proxy))
+}
+
+// A persisted hook remains owned by its group as the global flow advances.
+// A changed workload must still be able to return to creation or replacement.
+func TestComponentPostUpdateState(t *testing.T) {
+	qt := ytv1.Component{Type: ytv1.QueryTrackerType}
+	resource := &ytv1.Ytsaurus{}
+	update := &resource.Status.UpdateStatus
+	update.UpdatingComponents = []ytv1.Component{qt}
+	owner := NewYtsaurus(resource, nil, nil, nil)
+	require.False(t, owner.UsesGroupPostUpdates())
+	update.GroupProgress = []ytv1.ComponentUpdateProgress{{Component: qt}}
+	group := &update.GroupProgress[0]
+	require.True(t, owner.UsesGroupPostUpdates())
+
+	for _, global := range []ytv1.UpdateState{
+		ytv1.UpdateStateWaitingForPodsRemoval, ytv1.UpdateStateWaitingForPodsCreation,
+		ytv1.UpdateStateWaitingForCypressPatch, ytv1.UpdateStateWaitingForTabletCellsRecovery, ytv1.UpdateStateWaitingForComponentPostUpdates,
+	} {
+		update.State = global
+		group.Phase = ytv1.ComponentUpdatePhaseWorkloadStarted
+		group.PostUpdateState = ytv1.UpdateStateWaitingForQTStateUpdate
+		require.Equal(t, group.PostUpdateState, owner.GetComponentUpdateState(qt), global)
+		group.PostUpdateState = ytv1.UpdateStateUndefined
+		want := global
+		if global == ytv1.UpdateStateWaitingForPodsRemoval {
+			want = ytv1.UpdateStateWaitingForPodsCreation
+		}
+		require.Equal(t, want, owner.GetComponentUpdateState(qt))
+		group.Phase = ytv1.ComponentUpdatePhaseCreating
+		require.Equal(t, ytv1.UpdateStateWaitingForPodsCreation, owner.GetComponentUpdateState(qt))
+		group.Phase = ytv1.ComponentUpdatePhaseReplacing
+		require.Equal(t, ytv1.UpdateStateWaitingForPodsRemoval, owner.GetComponentUpdateState(qt))
+	}
+	group.Phase = ytv1.ComponentUpdatePhaseWorkloadStarted
+	group.PostUpdateState = ytv1.UpdateStateWaitingForQTStateUpdate
+	for _, shutdown := range []ytv1.ClusterShutdown{ytv1.ClusterShutdownCompute, ytv1.ClusterShutdownExceptMasters} {
+		resource.Spec.ClusterMaintenance = &ytv1.ClusterMaintenance{Shutdown: shutdown}
+		require.False(t, owner.UsesGroupPostUpdates())
+		require.Equal(t, update.State, owner.GetComponentUpdateState(qt))
+	}
+	resource.Spec.ClusterMaintenance = nil
+	update.UpdatingComponents = append(update.UpdatingComponents, ytv1.Component{Type: ytv1.MasterType})
+	require.False(t, owner.UsesGroupPostUpdates())
+	require.Equal(t, update.State, owner.GetComponentUpdateState(qt))
 }
 
 func TestGroupPreChecksUseAdmittedPolicy(t *testing.T) {
@@ -77,4 +124,76 @@ func TestPreChecksBeforeNextReplacement(t *testing.T) {
 	progress.Strategy = &ytv1.ComponentUpdateStrategy{}
 	progress.Phase = ytv1.ComponentUpdatePhaseRemoving
 	require.False(t, owner.ShouldRunGroupPreChecks(exec, exec.String()))
+}
+
+// The kubectl column should show the remaining workload, even while all groups
+// stay in the batch for later cluster-wide steps.
+func TestUpdatingComponentsSummaryHeldScheduler(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		scheduler := ytv1.Component{Type: ytv1.SchedulerType}
+		proxy := ytv1.Component{Type: ytv1.HttpProxyType}
+		queue := ytv1.Component{Type: ytv1.QueueAgentType}
+		resource := &ytv1.Ytsaurus{}
+		resource.Status.State = ytv1.ClusterStateUpdating
+		update := &resource.Status.UpdateStatus
+		update.State = ytv1.UpdateStateWaitingForPodsRemoval
+		update.UpdatingComponents = []ytv1.Component{proxy, scheduler, queue}
+		update.GroupProgress = []ytv1.ComponentUpdateProgress{
+			{Component: proxy, Phase: ytv1.ComponentUpdatePhaseWorkloadStarted},
+			{Component: scheduler, Phase: ytv1.ComponentUpdatePhaseReplacing,
+				Strategy: &ytv1.ComponentUpdateStrategy{OnDelete: &ytv1.ComponentOnDeleteUpdateMode{}}},
+			{Component: queue, Phase: ytv1.ComponentUpdatePhaseWorkloadStarted},
+		}
+		update.Conditions = []metav1.Condition{{
+			Type: "SchedulerWaitingOnDeleteUpdate", Status: metav1.ConditionTrue,
+			LastTransitionTime: metav1.NewTime(time.Now().Add(-131 * time.Second)),
+		}}
+		owner := NewYtsaurus(resource, nil, nil, nil)
+		owner.refreshUpdatingComponentsSummary()
+		require.Equal(t, "{sch (waiting 2m11s)}", update.UpdatingComponentsSummary)
+
+		owner.GetGroupProgress(queue).PostUpdateState = ytv1.UpdateStateWaitingForQAStateUpdate
+		owner.refreshUpdatingComponentsSummary()
+		require.Equal(t, "{sch (waiting 2m11s) qa (WaitingForQAStateUpdate)}", update.UpdatingComponentsSummary)
+		owner.GetGroupProgress(queue).PostUpdateState = ytv1.UpdateStateUndefined
+
+		update.Conditions = append(update.Conditions, metav1.Condition{Type: "SchedulerPodsUpdated", Status: metav1.ConditionTrue})
+		owner.refreshUpdatingComponentsSummary()
+		require.Equal(t, "{sch}", update.UpdatingComponentsSummary)
+		owner.GetGroupProgress(scheduler).Phase = ytv1.ComponentUpdatePhaseWorkloadStarted
+		owner.refreshUpdatingComponentsSummary()
+		require.Empty(t, update.UpdatingComponentsSummary)
+		require.Equal(t, []ytv1.Component{proxy, scheduler, queue}, owner.GetUpdatingComponents())
+	})
+}
+
+func TestUpdatingComponentsSummaryNamedOnDeleteWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		resource := &ytv1.Ytsaurus{}
+		resource.Status.State = ytv1.ClusterStateUpdating
+		update := &resource.Status.UpdateStatus
+		update.State = ytv1.UpdateStateWaitingForPodsRemoval
+		onDelete := &ytv1.ComponentUpdateStrategy{OnDelete: &ytv1.ComponentOnDeleteUpdateMode{}}
+		for _, group := range []string{"east", "west"} {
+			proxy := ytv1.Component{Type: ytv1.HttpProxyType, Name: group}
+			update.UpdatingComponents = append(update.UpdatingComponents, proxy)
+			update.GroupProgress = append(update.GroupProgress, ytv1.ComponentUpdateProgress{
+				Component: proxy, Phase: ytv1.ComponentUpdatePhaseReplacing, Strategy: onDelete,
+			})
+		}
+		update.Conditions = []metav1.Condition{
+			{Type: "HttpProxy-eastWaitingOnDeleteUpdate", Status: metav1.ConditionTrue, LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Minute))},
+			{Type: "HttpProxy-westWaitingOnDeleteUpdate", Status: metav1.ConditionTrue, LastTransitionTime: metav1.NewTime(time.Now().Add(-5 * time.Second))},
+		}
+		owner := NewYtsaurus(resource, nil, nil, nil)
+		owner.refreshUpdatingComponentsSummary()
+		require.Equal(t, "{hp-east (waiting 1m0s) hp-west (waiting 5s)}", update.UpdatingComponentsSummary)
+
+		for i := range update.GroupProgress {
+			update.GroupProgress[i].Phase = ytv1.ComponentUpdatePhaseWorkloadStarted
+		}
+		update.State = ytv1.UpdateStateWaitingForOpArchiveUpdate
+		owner.refreshUpdatingComponentsSummary()
+		require.Empty(t, update.UpdatingComponentsSummary)
+	})
 }

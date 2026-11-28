@@ -1226,6 +1226,7 @@ const (
 	UpdateStateWaitingForMasterCellsCompletion       UpdateState = "WaitingForMasterCellsCompletion"
 	UpdateStateWaitingForCypressPatch                UpdateState = "WaitingForCypressPatch"
 	UpdateStateWaitingForTabletCellsRecovery         UpdateState = "WaitingForTabletCellsRecovery"
+	UpdateStateWaitingForComponentPostUpdates        UpdateState = "WaitingForComponentPostUpdates"
 	UpdateStateWaitingForOpArchiveUpdate             UpdateState = "WaitingForOpArchiveUpdate"
 	UpdateStateWaitingForSidecarsInitializingPrepare UpdateState = "WaitingForSidecarsInitializingPrepare" // TODO: Remove, it holds alignment.
 	UpdateStateWaitingForSidecarsInitialize          UpdateState = "WaitingForSidecarsInitialize"
@@ -1323,6 +1324,8 @@ type ComponentUpdateProgress struct {
 	// Revision of the workload targeted by this group update.
 	TargetRevision string               `json:"targetRevision,omitempty"`
 	Phase          ComponentUpdatePhase `json:"phase"`
+	// Current post-update step for this group after its workload has started.
+	PostUpdateState UpdateState `json:"postUpdateState,omitempty"`
 	// Current reason the group is waiting for its next step.
 	Reason string `json:"reason,omitempty"`
 }

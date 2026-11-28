@@ -19,11 +19,23 @@ func hasNonOnDeleteGroup(groups []ytv1.ComponentUpdateProgress, typ consts.Compo
 	return false
 }
 
+// A target can change while its migration is pending, including after the
+// batch has reached shared recovery. Reopen only that group's workload.
+func (cm *ComponentManager) reconcilingGroupWorkloads() bool {
+	switch cm.ytsaurus.GetUpdateState() {
+	case ytv1.UpdateStateWaitingForPodsRemoval, ytv1.UpdateStateWaitingForPodsCreation:
+		return true
+	case ytv1.UpdateStateWaitingForCypressPatch, ytv1.UpdateStateWaitingForTabletCellsRecovery, ytv1.UpdateStateWaitingForComponentPostUpdates:
+		return cm.ytsaurus.UsesGroupPostUpdates()
+	}
+	return false
+}
+
 // Bind the update to the effective workload inputs. During bulk recreation a
 // changed target can be applied at the current phase; removal is never replayed.
 func (cm *ComponentManager) refreshGroupTarget(c components.Component) error {
 	state := cm.ytsaurus.GetUpdateState()
-	if state != ytv1.UpdateStateWaitingForPodsRemoval && state != ytv1.UpdateStateWaitingForPodsCreation &&
+	if !cm.reconcilingGroupWorkloads() &&
 		!(state == ytv1.UpdateStateWaitingForMasterReady && c.GetType() == consts.MasterType) {
 		return nil
 	}
@@ -37,6 +49,19 @@ func (cm *ComponentManager) refreshGroupTarget(c components.Component) error {
 	}
 	if target == p.TargetRevision {
 		return nil
+	}
+	if p.PostUpdateState != ytv1.UpdateStateUndefined && p.TargetRevision != "" {
+		p.Phase = ytv1.ComponentUpdatePhaseCreating
+		if components.WorkloadReplacementMode(c, p.Strategy) {
+			p.Phase = ytv1.ComponentUpdatePhaseReplacing
+		}
+		p.PostUpdateState = ytv1.UpdateStateUndefined
+		conditions := &cm.ytsaurus.GetResource().Status.UpdateStatus.Conditions
+		for _, step := range componentPostSteps {
+			if step.owner == p.Type {
+				meta.RemoveStatusCondition(conditions, step.condition)
+			}
+		}
 	}
 	if p.Phase == ytv1.ComponentUpdatePhaseWorkloadStarted && p.TargetRevision != "" {
 		// This group finished the admitted target. Admit the new target in the
@@ -81,7 +106,7 @@ func (cm *ComponentManager) startGroupProgress() {
 // a restarted operator can never issue a scale-down from the Creating phase.
 func (cm *ComponentManager) advanceGroupProgress() bool {
 	state := cm.ytsaurus.GetUpdateState()
-	if state != ytv1.UpdateStateWaitingForPodsRemoval && state != ytv1.UpdateStateWaitingForPodsCreation &&
+	if !cm.reconcilingGroupWorkloads() &&
 		state != ytv1.UpdateStateWaitingForMasterReady {
 		return false
 	}
@@ -91,16 +116,31 @@ func (cm *ComponentManager) advanceGroupProgress() bool {
 		if p == nil || (state == ytv1.UpdateStateWaitingForMasterReady && c.GetType() != consts.MasterType) {
 			continue
 		}
-		before := p.Phase
+		before, beforePost := p.Phase, p.PostUpdateState
 		cm.advanceGroup(c, p)
-		changed = changed || before != p.Phase
+		if p.Phase == ytv1.ComponentUpdatePhaseWorkloadStarted && cm.ytsaurus.UsesGroupPostUpdates() {
+			p.PostUpdateState = cm.nextPostUpdateState(p.Type)
+			if p.PostUpdateState != beforePost {
+				p.Reason = ""
+			}
+		}
+		changed = changed || before != p.Phase || beforePost != p.PostUpdateState
 	}
 	return changed
 }
 
+func (cm *ComponentManager) nextPostUpdateState(owner consts.ComponentType) ytv1.UpdateState {
+	for _, step := range componentPostSteps {
+		if step.owner == owner && !cm.ytsaurus.IsUpdateStatusConditionTrue(step.condition) {
+			return step.state
+		}
+	}
+	return ytv1.UpdateStateUndefined
+}
+
 func (cm *ComponentManager) advanceGroup(c components.Component, p *ytv1.ComponentUpdateProgress) {
 	status := c.GetStatus()
-	if p.Phase != ytv1.ComponentUpdatePhaseWorkloadStarted {
+	if p.Phase != ytv1.ComponentUpdatePhaseWorkloadStarted || p.PostUpdateState != ytv1.UpdateStateUndefined {
 		p.Reason = status.Message
 	}
 	switch p.Phase {

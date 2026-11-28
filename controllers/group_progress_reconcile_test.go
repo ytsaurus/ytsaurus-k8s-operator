@@ -196,10 +196,18 @@ func TestBulkGroupRestartsWhileProxyRolloutIsPending(t *testing.T) {
 			}
 			require.NoError(t, api.Create(ctx, replacement))
 			status = reconcile()
+			require.Equal(t, ytv1.ComponentUpdatePhaseCreating, groupProgress(status, yql).Phase, "pod startup alone cannot prove the StatefulSet applied the target")
+			sts.Status.ObservedGeneration = sts.Generation
+			sts.Status.Replicas = 1
+			sts.Status.UpdatedReplicas = 1
+			sts.Status.UpdateRevision = "new"
+			require.NoError(t, api.Status().Update(ctx, sts))
+			status = reconcile()
 			require.Contains(t, status.GroupProgress, ytv1.ComponentUpdateProgress{
 				Component: yql, Strategy: bulk, Phase: ytv1.ComponentUpdatePhaseWorkloadStarted,
-				TargetRevision: target,
+				TargetRevision: target, PostUpdateState: ytv1.UpdateStateWaitingForYqlaUpdate,
 			})
+			require.Equal(t, "{hp yqla (WaitingForYqlaUpdate)}", status.UpdatingComponentsSummary)
 			reconcile() // A subsequent restart must leave the restored workload in place.
 			require.EqualValues(t, 1, *sts.Spec.Replicas)
 			return

@@ -193,6 +193,9 @@ func (yqla *YqlAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, erro
 				return *status, err
 			}
 		case ytv1.UpdateStateWaitingForYqlaUpdate:
+			if yqla.ytsaurus.IsUpdateStatusConditionTrue(yqla.ytsaurus.GetUpdateStateCompleteCondition(updateState)) {
+				return ComponentStatusReady(), nil
+			}
 			return yqla.initEnvironment.RunUpdateScript(ctx, dry, yqla.ytsaurus, updateState, consts.YQLAgentUpdateScriptName, nil)
 		default:
 			return ComponentStatusReady(), nil

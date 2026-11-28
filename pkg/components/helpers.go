@@ -373,15 +373,9 @@ func handleOnDeleteUpdatingClusterState(
 			Reason:  consts.ConditionPodsUpdated,
 			Message: "All pods have been updated to new revision",
 		})
-		ytsaurus.UpdateOnDeleteComponentsSummary(ctx, onDeleteWaitingCondition, false)
 
 		return nil, nil
 	}
-
-	// Pods are not yet updated, continue waiting
-
-	// Update the summary with waiting time information
-	ytsaurus.UpdateOnDeleteComponentsSummary(ctx, onDeleteWaitingCondition, true)
 
 	return ptr.To(ComponentStatusUpdateStep("pods removal")), err
 }
@@ -600,12 +594,12 @@ func activeWorkloadTarget(proxy apiproxy.APIProxy, l *labeller.Labeller) string 
 	if !ok || !owner.IsUpdating() {
 		return ""
 	}
-	state := owner.GetUpdateState()
+	id := ytv1.Component{Type: l.ComponentType, Name: l.GetInstanceGroup()}
+	state := owner.GetComponentUpdateState(id)
 	if state != ytv1.UpdateStateWaitingForPodsRemoval && state != ytv1.UpdateStateWaitingForPodsCreation &&
 		!(state == ytv1.UpdateStateWaitingForMasterReady && l.ComponentType == consts.MasterType) {
 		return ""
 	}
-	id := ytv1.Component{Type: l.ComponentType, Name: l.GetInstanceGroup()}
 	p := owner.GetGroupProgress(id)
 	if p == nil {
 		return ""

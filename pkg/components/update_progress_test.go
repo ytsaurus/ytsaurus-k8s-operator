@@ -141,6 +141,32 @@ func TestServingDependencyDuringGroupReplacement(t *testing.T) {
 	require.False(t, servingDependencyStatus(owner, tablets).IsRunning())
 }
 
+// Strawberry must be able to start while the serving scheduler's archive job
+// waits for Cypress. Otherwise the shared pod-creation barrier blocks Cypress itself.
+func TestServingSchedulerDuringArchiveUpdate(t *testing.T) {
+	resource := testutil.BuildMinimalYtsaurus("test", "test")
+	(&testutil.YtsaurusBuilder{Ytsaurus: &resource}).WithScheduler()
+	owner := apiproxy.NewYtsaurus(&resource, nil, nil, nil)
+	cfgen := ytconfig.NewGenerator(&resource, "cluster.local")
+	scheduler := NewScheduler(cfgen, owner, nil, nil, nil)
+	scheduler.SetStatus(ComponentStatusBlockedBy("the updated Cypress patch"))
+	group := ytv1.ComponentUpdateProgress{Component: scheduler.GetComponent(), Phase: ytv1.ComponentUpdatePhaseWorkloadStarted,
+		PostUpdateState: ytv1.UpdateStateWaitingForOpArchiveUpdate}
+	resource.Status.UpdateStatus = ytv1.UpdateStatus{
+		UpdatingComponents: []ytv1.Component{group.Component}, GroupProgress: []ytv1.ComponentUpdateProgress{group},
+	}
+	sts := scheduler.server.(*serverImpl).statefulSet.OldObject()
+	sts.ResourceVersion = "1"
+	sts.Spec.Replicas = ptr.To(int32(1))
+	for _, state := range []ytv1.UpdateState{ytv1.UpdateStateWaitingForPodsCreation, ytv1.UpdateStateWaitingForComponentPostUpdates} {
+		resource.Status.UpdateStatus.State = state
+		sts.Status.AvailableReplicas = 0
+		require.False(t, servingDependencyStatus(owner, scheduler).IsRunning())
+		sts.Status.AvailableReplicas = 1
+		require.True(t, servingDependencyStatus(owner, scheduler).IsReady())
+	}
+}
+
 func TestGroupWorkloadRevisionAndMode(t *testing.T) {
 	resource := testutil.BuildMinimalYtsaurus("test", "test")
 	recorder := record.NewFakeRecorder(10)

@@ -308,16 +308,18 @@ func (c *component) IsUpdatingResources() bool {
 		c.getWorkloadUpdateState() == ytv1.UpdateStateWaitingForPodsCreation
 }
 
-// A serving dependency may be mid-replacement while enough of its replicas
-// are available for other groups to start. Keep its normal gate in other phases.
+// Dependents can use serving replicas while their owner replaces pods or runs its post-update job.
 func servingDependencyStatus(ytsaurus *apiproxy.Ytsaurus, dependency Component) ComponentStatus {
 	status := dependency.GetStatus()
-	phase := ytsaurus.GetUpdateState()
-	if phase != ytv1.UpdateStateWaitingForPodsRemoval && phase != ytv1.UpdateStateWaitingForPodsCreation {
+	id := dependency.GetComponent()
+	progress := ytsaurus.GetGroupProgress(id)
+	if progress == nil {
 		return status
 	}
-	progress := ytsaurus.GetGroupProgress(dependency.GetComponent())
-	if progress == nil || progress.Phase != ytv1.ComponentUpdatePhaseReplacing {
+	state := ytsaurus.GetComponentUpdateState(id)
+	replacing := progress.Phase == ytv1.ComponentUpdatePhaseReplacing && state == ytv1.UpdateStateWaitingForPodsRemoval
+	runningPostStep := progress.PostUpdateState != ytv1.UpdateStateUndefined && state == progress.PostUpdateState
+	if !replacing && !runningPostStep {
 		return status
 	}
 	if workload, ok := dependency.(interface{ hasServingReplicas() bool }); ok {
@@ -341,6 +343,12 @@ func DesiredWorkloadRevision(c Component) (string, error) {
 		return workload.desiredWorkloadRevision()
 	}
 	return "", nil
+}
+
+// WorkloadRevisionUpdated also checks that the StatefulSet controller observed the current template.
+func (c *serverComponent) WorkloadRevisionUpdated(ctx context.Context) (bool, error) {
+	rollout, err := c.server.getRollingUpdateStatus(ctx)
+	return rollout != nil && rollout.IsFinished(), err
 }
 
 func (c *serverComponent) desiredWorkloadRevision() (string, error) {

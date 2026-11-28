@@ -132,14 +132,22 @@ func TestGroupTargetDriftPreservesProgress(t *testing.T) {
 	resource := testutil.BuildMinimalYtsaurus("test", "test")
 	builder := testutil.YtsaurusBuilder{Ytsaurus: &resource}
 	builder.WithExecNodes()
+	builder.WithScheduler()
+	builder.WithTabletNodes()
+	builder.WithQueryTracker()
+	qt := ytv1.Component{Type: ytv1.QueryTrackerType}
+	sch := ytv1.Component{Type: ytv1.SchedulerType}
 	exec := ytv1.Component{Type: ytv1.ExecNodeType}
 	proxy := ytv1.Component{Type: ytv1.HttpProxyType}
 	resource.Status.State = ytv1.ClusterStateUpdating
 	resource.Status.UpdateStatus = ytv1.UpdateStatus{
-		State: ytv1.UpdateStateWaitingForPodsRemoval, UpdatingComponents: []ytv1.Component{exec, proxy},
+		State: ytv1.UpdateStateWaitingForPodsRemoval, UpdatingComponents: []ytv1.Component{exec, proxy, qt, sch},
 		GroupProgress: []ytv1.ComponentUpdateProgress{
 			{Component: exec, Phase: ytv1.ComponentUpdatePhaseReplacing, Strategy: &ytv1.ComponentUpdateStrategy{RollingUpdate: &ytv1.ComponentRollingUpdateMode{}}},
 			{Component: proxy, Phase: ytv1.ComponentUpdatePhaseCreating},
+			{Component: qt, Phase: ytv1.ComponentUpdatePhaseWorkloadStarted, PostUpdateState: ytv1.UpdateStateWaitingForQTStateUpdate},
+			{Component: sch, Phase: ytv1.ComponentUpdatePhaseWorkloadStarted, PostUpdateState: ytv1.UpdateStateWaitingForOpArchiveUpdate,
+				Strategy: &ytv1.ComponentUpdateStrategy{OnDelete: &ytv1.ComponentOnDeleteUpdateMode{}}},
 		},
 	}
 	owner := apiproxy.NewYtsaurus(&resource, nil, nil, nil)
@@ -159,6 +167,8 @@ func TestGroupTargetDriftPreservesProgress(t *testing.T) {
 	}
 	refresh(exec)
 	refresh(proxy)
+	refresh(qt)
+	refresh(sch)
 	e, p := owner.GetGroupProgress(exec), owner.GetGroupProgress(proxy)
 	firstExec, firstProxy := e.TargetRevision, p.TargetRevision
 	require.NotEmpty(t, firstExec)
@@ -169,7 +179,9 @@ func TestGroupTargetDriftPreservesProgress(t *testing.T) {
 	peerUpdated := peer.String() + consts.ConditionPodsUpdated
 	peerJobs := peer.String() + consts.ConditionSchedulerJobsEnabled
 	proxyRemoved := proxy.String() + consts.ConditionPodsRemoved
-	for _, name := range []string{execUpdated, execJobs, peerUpdated, peerJobs, proxyRemoved} {
+	schedulerDone := owner.GetUpdateStateCompleteCondition(ytv1.UpdateStateWaitingForOpArchiveUpdate)
+	schedulerPods := sch.String() + consts.ConditionPodsUpdated
+	for _, name := range []string{execUpdated, execJobs, peerUpdated, peerJobs, proxyRemoved, schedulerDone, schedulerPods, consts.ConditionQTStatePreparedForUpdating, consts.ConditionQTStateUpdated} {
 		owner.SetUpdateStatusCondition(t.Context(), metav1.Condition{Type: name, Status: metav1.ConditionTrue})
 	}
 
@@ -189,10 +201,174 @@ func TestGroupTargetDriftPreservesProgress(t *testing.T) {
 	require.Equal(t, ytv1.ComponentUpdatePhaseCreating, p.Phase)
 	require.True(t, owner.IsUpdateStatusConditionTrue(proxyRemoved))
 
+	// Other groups' target changes and an unchanged QT target preserve the migration.
+	refresh(qt)
+	require.True(t, owner.IsUpdateStatusConditionTrue(consts.ConditionQTStatePreparedForUpdating))
+	require.True(t, owner.IsUpdateStatusConditionTrue(consts.ConditionQTStateUpdated))
+	owner.SetUpdateState(ytv1.UpdateStateWaitingForComponentPostUpdates)
+	resource.Spec.QueryTrackers.Image = ptr.To("qt:v2")
+	require.True(t, refresh(qt).targetChanged)
+	require.Nil(t, owner.GetUpdateStatusCondition(consts.ConditionQTStatePreparedForUpdating))
+	require.Nil(t, owner.GetUpdateStatusCondition(consts.ConditionQTStateUpdated))
+
+	require.Equal(t, ytv1.ComponentUpdatePhaseCreating, owner.GetGroupProgress(qt).Phase)
+	require.Equal(t, ytv1.UpdateStateUndefined, owner.GetGroupProgress(qt).PostUpdateState)
+	require.Equal(t, ytv1.UpdateStateWaitingForPodsCreation, owner.GetComponentUpdateState(qt))
+	require.True(t, owner.IsUpdateStatusConditionTrue(schedulerDone))
+	require.True(t, owner.IsUpdateStatusConditionTrue(schedulerPods))
+
+	resource.Spec.Schedulers.Image = ptr.To("sch:v2")
+	require.True(t, refresh(sch).targetChanged)
+	require.Equal(t, ytv1.ComponentUpdatePhaseReplacing, owner.GetGroupProgress(sch).Phase)
+	require.Equal(t, ytv1.UpdateStateUndefined, owner.GetGroupProgress(sch).PostUpdateState)
+	require.Equal(t, ytv1.UpdateStateWaitingForPodsRemoval, owner.GetComponentUpdateState(sch))
+	require.Nil(t, owner.GetUpdateStatusCondition(schedulerDone))
+	require.Nil(t, owner.GetUpdateStatusCondition(schedulerPods))
+	require.True(t, owner.IsUpdateStatusConditionTrue(proxyRemoved))
+
 	e.Phase = ytv1.ComponentUpdatePhaseWorkloadStarted
 	finished := e.TargetRevision
 	resource.Spec.ExecNodes[0].Image = ptr.To("exec:v3")
 	require.True(t, refresh(exec).deferred[exec])
 	require.Equal(t, finished, e.TargetRevision)
 	require.Equal(t, ytv1.ComponentUpdatePhaseWorkloadStarted, e.Phase)
+}
+
+// A stalled rolling proxy leaves each started owner free to advance its own post-update steps.
+func TestGroupPostUpdateProgressAcrossRestart(t *testing.T) {
+	ctx := t.Context()
+	resource := testutil.BuildMinimalYtsaurus("test", "test")
+	builder := testutil.YtsaurusBuilder{Ytsaurus: &resource}
+	builder.WithTabletNodes()
+	builder.WithScheduler()
+	builder.WithQueryTracker()
+	builder.WithQueueAgent()
+	builder.WithYqlAgent()
+	resource.Status.State = ytv1.ClusterStateUpdating
+	update := &resource.Status.UpdateStatus
+	update.State = ytv1.UpdateStateWaitingForPodsRemoval
+	hp := ytv1.Component{Type: consts.HttpProxyType}
+	qt := ytv1.Component{Type: consts.QueryTrackerType}
+	qa := ytv1.Component{Type: consts.QueueAgentType}
+	sch := ytv1.Component{Type: consts.SchedulerType}
+	yql := ytv1.Component{Type: consts.YqlAgentType}
+	update.UpdatingComponents = []ytv1.Component{hp, qt, qa, sch, yql}
+	update.GroupProgress = []ytv1.ComponentUpdateProgress{{Component: hp, Phase: ytv1.ComponentUpdatePhaseReplacing,
+		Strategy: &ytv1.ComponentUpdateStrategy{RollingUpdate: &ytv1.ComponentRollingUpdateMode{}},
+	}}
+	for _, group := range []ytv1.Component{qt, qa, sch, yql} {
+		update.GroupProgress = append(update.GroupProgress, ytv1.ComponentUpdateProgress{Component: group, Phase: ytv1.ComponentUpdatePhaseCreating})
+	}
+	restore := func(resource *ytv1.Ytsaurus) *ComponentManager {
+		t.Helper()
+		owner := apiproxy.NewYtsaurus(resource.DeepCopy(), nil, nil, nil)
+		cm, err := NewComponentManager(ctx, owner, "cluster.local")
+		require.NoError(t, err)
+		for _, c := range cm.allComponents {
+			c.SetStatus(components.ComponentStatusStarted("target pods started"))
+			if c.GetComponent() == hp {
+				c.SetStatus(components.ComponentStatusUpdating("one replacement pod is held"))
+			}
+		}
+		return cm
+	}
+	cm := restore(&resource)
+	assertStep := func(group ytv1.Component, step ytv1.UpdateState) {
+		t.Helper()
+		progress := cm.ytsaurus.GetGroupProgress(group)
+		require.Equal(t, ytv1.ComponentUpdatePhaseWorkloadStarted, progress.Phase, group)
+		require.Equal(t, step, progress.PostUpdateState, group)
+		if step != ytv1.UpdateStateUndefined {
+			require.Equal(t, step, cm.ytsaurus.GetComponentUpdateState(group))
+		}
+	}
+	complete := func(condition string) {
+		cm.ytsaurus.SetUpdateStatusCondition(ctx, metav1.Condition{Type: condition, Status: metav1.ConditionTrue})
+	}
+	require.True(t, cm.advanceGroupProgress())
+	assertStep(qt, ytv1.UpdateStateWaitingForQTStateUpdatingPrepare)
+	assertStep(qa, ytv1.UpdateStateWaitingForQAStateUpdatingPrepare)
+	assertStep(sch, ytv1.UpdateStateWaitingForOpArchiveUpdate)
+	assertStep(yql, ytv1.UpdateStateWaitingForYqlaUpdate)
+	require.False(t, cm.advanceGroupProgress())
+
+	complete(consts.ConditionQAStatePreparedForUpdating)
+	complete(cm.ytsaurus.GetUpdateStateCompleteCondition(ytv1.UpdateStateWaitingForOpArchiveUpdate))
+	require.True(t, cm.advanceGroupProgress())
+	cm = restore(cm.ytsaurus.GetResource())
+	require.False(t, cm.advanceGroupProgress())
+	assertStep(qa, ytv1.UpdateStateWaitingForQAStateUpdate)
+	assertStep(qt, ytv1.UpdateStateWaitingForQTStateUpdatingPrepare)
+	assertStep(sch, ytv1.UpdateStateUndefined)
+	assertStep(yql, ytv1.UpdateStateWaitingForYqlaUpdate)
+
+	complete(consts.ConditionQTStatePreparedForUpdating)
+	complete(consts.ConditionQAStateUpdated)
+	complete(cm.ytsaurus.GetUpdateStateCompleteCondition(ytv1.UpdateStateWaitingForYqlaUpdate))
+	require.True(t, cm.advanceGroupProgress())
+	assertStep(qa, ytv1.UpdateStateUndefined)
+	assertStep(qt, ytv1.UpdateStateWaitingForQTStateUpdate)
+	assertStep(yql, ytv1.UpdateStateUndefined)
+	complete(consts.ConditionQTStateUpdated)
+	require.True(t, cm.advanceGroupProgress())
+	assertStep(qt, ytv1.UpdateStateUndefined)
+	require.False(t, cm.advanceGroupProgress())
+	require.Equal(t, ytv1.ComponentUpdatePhaseReplacing, cm.ytsaurus.GetGroupProgress(hp).Phase)
+	require.Equal(t, ytv1.UpdateStateWaitingForPodsRemoval, cm.ytsaurus.GetUpdateState())
+}
+
+// Blocked post-update work must leave the shared creation step free to advance to
+// the Cypress patch and tablet recovery steps that unblock the migration.
+func TestGroupPostUpdateDependenciesAllowWorkloadCreationStepToFinish(t *testing.T) {
+	ctx := t.Context()
+	resource := testutil.BuildMinimalYtsaurus("test", "test")
+	builder := testutil.YtsaurusBuilder{Ytsaurus: &resource}
+	builder.WithTabletNodes()
+	builder.WithQueueAgent()
+	qa := ytv1.Component{Type: consts.QueueAgentType}
+	resource.Status.State = ytv1.ClusterStateUpdating
+	resource.Status.UpdateStatus = ytv1.UpdateStatus{
+		State: ytv1.UpdateStateWaitingForPodsCreation, UpdatingComponents: []ytv1.Component{qa},
+		GroupProgress: []ytv1.ComponentUpdateProgress{{Component: qa, Phase: ytv1.ComponentUpdatePhaseWorkloadStarted,
+			PostUpdateState: ytv1.UpdateStateWaitingForQAStateUpdate}},
+	}
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	require.NoError(t, ytv1.AddToScheme(scheme))
+	api := fake.NewClientBuilder().WithScheme(scheme).WithObjects(&resource).Build()
+	owner := apiproxy.NewYtsaurus(&resource, api, record.NewFakeRecorder(100), scheme)
+	cm, err := NewComponentManager(ctx, owner, "cluster.local")
+	require.NoError(t, err)
+	var queue components.Component
+	for _, c := range cm.allComponents {
+		if c.GetComponent() == qa {
+			queue = c
+		}
+		c.SetStatus(components.ComponentStatusReady())
+	}
+	require.NotNil(t, queue)
+	cm.allComponents = []components.Component{queue}
+	require.NoError(t, cm.clusterClient.Fetch(ctx))
+	require.NoError(t, cm.FetchStatus(ctx))
+	require.Equal(t, components.SyncStatusBlocked, queue.GetStatus().SyncStatus)
+	require.Contains(t, queue.GetStatus().Message, "Cypress patch")
+	require.True(t, cm.workloadsStarted())
+
+	patch, _, err := cm.clusterClient.BuildCypressPatch(ctx)
+	require.NoError(t, err)
+	require.NoError(t, api.Create(ctx, patch))
+	owner.SetStatusCondition(metav1.Condition{Type: consts.ConditionCypressPatchApplied, Status: metav1.ConditionTrue})
+	owner.SetUpdateStatusCondition(ctx, metav1.Condition{Type: consts.ConditionTabletCellsRemoved, Status: metav1.ConditionTrue})
+	require.NoError(t, cm.clusterClient.Fetch(ctx))
+	require.NoError(t, cm.FetchStatus(ctx))
+	require.Equal(t, components.SyncStatusBlocked, queue.GetStatus().SyncStatus)
+	require.Contains(t, queue.GetStatus().Message, "tablet cell recovery")
+	require.True(t, cm.workloadsStarted())
+	require.True(t, cm.clusterClient.PostUpdateDependencies(ctx, consts.YqlAgentType).IsReady())
+
+	owner.SetUpdateStatusCondition(ctx, metav1.Condition{Type: consts.ConditionTabletCellsRecovered, Status: metav1.ConditionTrue})
+	require.True(t, cm.clusterClient.PostUpdateDependencies(ctx, consts.QueueAgentType).IsReady())
+	require.NoError(t, cm.FetchStatus(ctx))
+	require.Contains(t, cm.status.pending, qa)
+	require.True(t, cm.workloadsStarted())
 }
