@@ -2567,6 +2567,13 @@ exec "$@"`
 	Context("update plan strategy testing", Label("update", "plan", "strategy"), func() {
 		var podsBeforeUpdate map[string]corev1.Pod
 
+		withQueryTrackerAndYQLAgent := func() {
+			ytBuilder.WithQueryTracker()
+			ytBuilder.WithYqlAgent()
+			// Streaming::Process scans up to RLIMIT_NOFILE before exec. Kind can inherit a limit over one billion.
+			ytsaurus.Spec.YQLAgents.EntrypointWrapper = []string{"prlimit", "--nofile=4096:", "--"}
+		}
+
 		BeforeEach(func() {
 			By("Adding base components")
 			ytBuilder.WithBaseComponents()
@@ -2579,8 +2586,7 @@ exec "$@"`
 
 		Context("rolling HTTP proxies and bulk YQL agents", Label("rollingupdate", "bulk"), func() {
 			BeforeEach(func() {
-				ytBuilder.WithQueryTracker()
-				ytBuilder.WithYqlAgent()
+				withQueryTrackerAndYQLAgent()
 				ytsaurus.Spec.HTTPProxies[0].InstanceCount = 2
 				ytsaurus.Spec.HTTPProxies[0].MinReadyInstanceCount = ptr.To(int32(1))
 			})
@@ -2708,8 +2714,7 @@ exec "$@"`
 		Context("OnDelete RPC proxy and bulk components with update jobs", Label("ondelete", "bulk"), func() {
 			BeforeEach(func() {
 				ytBuilder.WithRPCProxies()
-				ytBuilder.WithQueryTracker()
-				ytBuilder.WithYqlAgent()
+				withQueryTrackerAndYQLAgent()
 				ytBuilder.WithQueueAgent()
 			})
 
