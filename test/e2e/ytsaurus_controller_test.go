@@ -436,12 +436,38 @@ var _ = Describe("Basic e2e test for Ytsaurus controller", Label("e2e"), func() 
 		Expect(ytsaurus.Spec.CoreImage).ToNot(BeEmpty(), "ytsaurus core image is not specified")
 		Expect(ytsaurus.Spec.CoreImage).To(Equal(ytBuilder.Images.Core), "ytsaurus core image should match yt builder images")
 
-		// CRI creates a sandbox for every slot at startup. The e2e operations run one job at a time.
 		for i := range ytsaurus.Spec.ExecNodes {
-			env := ytsaurus.Spec.ExecNodes[i].JobEnvironment
-			if env != nil && env.CRI != nil && env.UserSlots == nil {
+			execNode := &ytsaurus.Spec.ExecNodes[i]
+			env := execNode.JobEnvironment
+			if env == nil || env.CRI == nil {
+				continue
+			}
+			// CRI creates a sandbox for every slot. The e2e operations run one job at a time.
+			if env.UserSlots == nil {
 				env.UserSlots = ptr.To(1)
 			}
+			cri := ytconfig.NewCRIConfigGenerator(execNode)
+			if !cri.Isolated || cri.Service != ytv1.CRIServiceContainerd {
+				continue
+			}
+
+			// By default containerd keeps serving without CRI if its plugin fails to initialize.
+			// Require it so Kubernetes restarts the sidecar after a transient startup failure.
+			if ytBuilder.Overrides == nil {
+				ytBuilder.WithOverrides()
+				objects = append(objects, ytBuilder.Overrides)
+			}
+			nodeLabeller := generator.GetComponentLabeller(consts.ExecNodeType, execNode.Name)
+			jobsConfig := nodeLabeller.GetSidecarConfigMapName(consts.JobsContainerName)
+			ytBuilder.Overrides.Data[jobsConfig+"--"+consts.ContainerdConfigFileName] = `{required_plugins=["io.containerd.grpc.v1.cri"];}`
+
+			// Once containerd answers, the required plugin is registered. Starting the exec
+			// node earlier can exhaust its CRI retries and leave jobs disabled.
+			const waitForContainerd = `until ctr --timeout 2s version >/dev/null 2>&1; do
+  sleep 1
+done
+exec "$@"`
+			execNode.EntrypointWrapper = append([]string{"sh", "-c", waitForContainerd, "--"}, execNode.EntrypointWrapper...)
 		}
 
 		if imagePullSecret := os.Getenv("E2E_IMAGE_PULL_SECRET"); imagePullSecret != "" {
