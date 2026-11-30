@@ -41958,6 +41958,7 @@
           "default": true
         },
         "yqlAgents": {
+          "description": "YQLAgentSpec configures YQL agents and their optional DQ engine.",
           "type": "object",
           "properties": {
             "affinity": {
@@ -42761,11 +42762,11 @@
               "type": "string"
             },
             "dqEngine": {
-              "description": "YQL DQ engine executes simple requests using shared pool of vanilla jobs.",
+              "description": "DQ engine settings; omitted by default, which disables DQ execution.",
               "type": "object",
               "properties": {
                 "cacheSize": {
-                  "description": "DQ operation artifacts cache size",
+                  "description": "Artifact cache size per DQ worker job; defaults to 6G (6,000,000,000 bytes).",
                   "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
                   "anyOf": [
                     {
@@ -42778,7 +42779,7 @@
                   "x-kubernetes-int-or-string": true
                 },
                 "cpuLimit": {
-                  "description": "DQ operation cpu_limit",
+                  "description": "CPU limit per DQ worker job, in CPU cores; defaults to 6.",
                   "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
                   "anyOf": [
                     {
@@ -42791,9 +42792,10 @@
                   "x-kubernetes-int-or-string": true
                 },
                 "gatewayDefaultSettings": {
-                  "description": "DQ gateway default settings",
+                  "description": "DQ gateway setting overrides; defaults to no overrides.\nSee: https://ytsaurus.",
                   "type": "array",
                   "items": {
+                    "description": "YQLGatewayAttrSpec overrides a YQL gateway setting.",
                     "type": "object",
                     "required": [
                       "name",
@@ -42801,24 +42803,26 @@
                     ],
                     "properties": {
                       "name": {
+                        "description": "Name of the gateway setting.",
                         "type": "string"
                       },
                       "value": {
+                        "description": "Value of the gateway setting, encoded as a string.",
                         "type": "string"
                       }
                     }
                   }
                 },
                 "jobsPerOperation": {
-                  "description": "DQ jobs per operation",
+                  "description": "Number of worker jobs per vanilla operation; defaults to 5.",
                   "type": "integer"
                 },
                 "maxJobs": {
-                  "description": "DQ max jobs count",
+                  "description": "Maximum total number of DQ worker jobs; defaults to 150.",
                   "type": "integer"
                 },
                 "memoryLimit": {
-                  "description": "DQ operation memory_limit",
+                  "description": "Memory limit per DQ worker job; defaults to 60Gi.",
                   "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
                   "anyOf": [
                     {
@@ -42831,30 +42835,30 @@
                   "x-kubernetes-int-or-string": true
                 },
                 "pool": {
-                  "description": "DQ operation pool",
+                  "description": "Scheduler pool for DQ operations; defaults to the scheduler's default pool.",
                   "type": "string"
                 },
                 "poolTrees": {
-                  "description": "DQ operation pool_trees",
+                  "description": "Scheduler pool trees for DQ operations; defaults to the cluster's default tree.",
                   "type": "array",
                   "items": {
                     "type": "string"
                   }
                 },
                 "schedulingTagFilter": {
-                  "description": "DQ operation scheduling_tag_filter",
+                  "description": "Scheduling tag filter for DQ operations; defaults to no tag filtering.",
                   "type": "string"
                 },
                 "uploadReplicationFactor": {
-                  "description": "DQ artifacts replication_factor",
+                  "description": "Replication factor for DQ artifacts; defaults to min(10, data node count).",
                   "type": "integer"
                 },
                 "useTmpfs": {
-                  "description": "DQ operation use tmpfs for artifacts",
+                  "description": "Store worker artifacts in tmpfs; defaults to true.",
                   "type": "boolean"
                 },
                 "workerCapacity": {
-                  "description": "DQ requests per job",
+                  "description": "Maximum concurrent DQ requests per worker job; defaults to 24.",
                   "type": "integer"
                 }
               }

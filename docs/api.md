@@ -3335,7 +3335,7 @@ _Appears in:_
 
 
 
-
+YQLAgentSpec configures YQL agents and their optional DQ engine.
 
 
 
@@ -3371,14 +3371,15 @@ _Appears in:_
 | `structuredLoggers` _[StructuredLoggerSpec](#structuredloggerspec) array_ |  |  |  |
 | `affinity` _[Affinity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#affinity-v1-core)_ |  |  |  |
 | `nativeTransport` _[RPCTransportSpec](#rpctransportspec)_ | Component config for native RPC bus transport. |  |  |
-| `dqEngine` _[YQLDQEngineSpec](#yqldqenginespec)_ | YQL DQ engine executes simple requests using shared pool of vanilla jobs.<br />Tuning for unwired parameters could be done in config overrides and entrypoint wrapper. |  |  |
+| `dqEngine` _[YQLDQEngineSpec](#yqldqenginespec)_ | DQ engine settings; omitted by default, which disables DQ execution.<br />Set to \{\} to execute queries using a shared pool of vanilla worker jobs.<br />Use configOverrides to configure parameters not exposed here. |  |  |
 
 
 #### YQLDQEngineSpec
 
 
 
-
+YQLDQEngineSpec configures the shared pool of DQ worker jobs.
+Unless stated otherwise, defaults are supplied by the YQL agent and may vary by version.
 
 
 
@@ -3387,25 +3388,25 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `maxJobs` _integer_ | DQ max jobs count |  |  |
-| `jobsPerOperation` _integer_ | DQ jobs per operation |  |  |
-| `workerCapacity` _integer_ | DQ requests per job |  |  |
-| `pool` _string_ | DQ operation pool |  |  |
-| `poolTrees` _string array_ | DQ operation pool_trees |  |  |
-| `schedulingTagFilter` _string_ | DQ operation scheduling_tag_filter |  |  |
-| `cpuLimit` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#quantity-resource-api)_ | DQ operation cpu_limit |  |  |
-| `memoryLimit` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#quantity-resource-api)_ | DQ operation memory_limit |  |  |
-| `cacheSize` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#quantity-resource-api)_ | DQ operation artifacts cache size |  |  |
-| `useTmpfs` _boolean_ | DQ operation use tmpfs for artifacts |  |  |
-| `uploadReplicationFactor` _integer_ | DQ artifacts replication_factor |  |  |
-| `gatewayDefaultSettings` _[YQLGatewayAttrSpec](#yqlgatewayattrspec) array_ | DQ gateway default settings |  |  |
+| `maxJobs` _integer_ | Maximum total number of DQ worker jobs; defaults to 150. |  |  |
+| `jobsPerOperation` _integer_ | Number of worker jobs per vanilla operation; defaults to 5. |  |  |
+| `workerCapacity` _integer_ | Maximum concurrent DQ requests per worker job; defaults to 24. |  |  |
+| `pool` _string_ | Scheduler pool for DQ operations; defaults to the scheduler's default pool. |  |  |
+| `poolTrees` _string array_ | Scheduler pool trees for DQ operations; defaults to the cluster's default tree. |  |  |
+| `schedulingTagFilter` _string_ | Scheduling tag filter for DQ operations; defaults to no tag filtering. |  |  |
+| `cpuLimit` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#quantity-resource-api)_ | CPU limit per DQ worker job, in CPU cores; defaults to 6. |  |  |
+| `memoryLimit` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#quantity-resource-api)_ | Memory limit per DQ worker job; defaults to 60Gi. |  |  |
+| `cacheSize` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#quantity-resource-api)_ | Artifact cache size per DQ worker job; defaults to 6G (6,000,000,000 bytes). |  |  |
+| `useTmpfs` _boolean_ | Store worker artifacts in tmpfs; defaults to true. |  |  |
+| `uploadReplicationFactor` _integer_ | Replication factor for DQ artifacts; defaults to min(10, data node count). |  |  |
+| `gatewayDefaultSettings` _[YQLGatewayAttrSpec](#yqlgatewayattrspec) array_ | DQ gateway setting overrides; defaults to no overrides.<br />See: https://ytsaurus.tech/docs/en/yql/syntax/pragma/yt |  |  |
 
 
 #### YQLGatewayAttrSpec
 
 
 
-
+YQLGatewayAttrSpec overrides a YQL gateway setting.
 
 
 
@@ -3414,8 +3415,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `name` _string_ |  |  |  |
-| `value` _string_ |  |  |  |
+| `name` _string_ | Name of the gateway setting. |  |  |
+| `value` _string_ | Value of the gateway setting, encoded as a string. |  |  |
 
 
 #### Ytsaurus
