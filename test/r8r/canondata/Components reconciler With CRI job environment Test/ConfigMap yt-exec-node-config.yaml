@@ -92,7 +92,7 @@ data:
         "skynet_http_port"=11029;
         "job_resource_manager"={
             "resource_limits"={
-                "user_slots"=20;
+                "user_slots"=1;
             };
         };
         "exec_node"={
@@ -110,8 +110,8 @@ data:
                     "start_uid"=19500;
                     "cri_executor"={
                         "retry_backoff_time"=1000;
-                        "retry_attempts"=120;
-                        "retry_timeout"=120000;
+                        "retry_attempts"=300;
+                        "retry_timeout"=300000;
                         "runtime_endpoint"="unix:///yt/node-data/image-cache/containerd.sock";
                         "image_endpoint"="unix:///yt/node-data/image-cache/containerd.sock";
                         namespace=yt;
@@ -134,7 +134,7 @@ data:
             };
             "job_controller"={
                 "resource_limits"={
-                    "user_slots"=20;
+                    "user_slots"=1;
                 };
                 "gpu_manager"={
                     "gpu_info_source"={

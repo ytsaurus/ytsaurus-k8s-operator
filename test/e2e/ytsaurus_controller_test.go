@@ -436,40 +436,6 @@ var _ = Describe("Basic e2e test for Ytsaurus controller", Label("e2e"), func() 
 		Expect(ytsaurus.Spec.CoreImage).ToNot(BeEmpty(), "ytsaurus core image is not specified")
 		Expect(ytsaurus.Spec.CoreImage).To(Equal(ytBuilder.Images.Core), "ytsaurus core image should match yt builder images")
 
-		for i := range ytsaurus.Spec.ExecNodes {
-			execNode := &ytsaurus.Spec.ExecNodes[i]
-			env := execNode.JobEnvironment
-			if env == nil || env.CRI == nil {
-				continue
-			}
-			// CRI creates a sandbox for every slot. The e2e operations run one job at a time.
-			if env.UserSlots == nil {
-				env.UserSlots = ptr.To(1)
-			}
-			cri := ytconfig.NewCRIConfigGenerator(execNode)
-			if !cri.Isolated || cri.Service != ytv1.CRIServiceContainerd {
-				continue
-			}
-
-			// By default containerd keeps serving without CRI if its plugin fails to initialize.
-			// Require it so Kubernetes restarts the sidecar after a transient startup failure.
-			if ytBuilder.Overrides == nil {
-				ytBuilder.WithOverrides()
-				objects = append(objects, ytBuilder.Overrides)
-			}
-			nodeLabeller := generator.GetComponentLabeller(consts.ExecNodeType, execNode.Name)
-			jobsConfig := nodeLabeller.GetSidecarConfigMapName(consts.JobsContainerName)
-			ytBuilder.Overrides.Data[jobsConfig+"--"+consts.ContainerdConfigFileName] = `{required_plugins=["io.containerd.grpc.v1.cri"];}`
-
-			// Once containerd answers, the required plugin is registered. Starting the exec
-			// node earlier can exhaust its CRI retries and leave jobs disabled.
-			const waitForContainerd = `until ctr --timeout 2s version >/dev/null 2>&1; do
-  sleep 1
-done
-exec "$@"`
-			execNode.EntrypointWrapper = append([]string{"sh", "-c", waitForContainerd, "--"}, execNode.EntrypointWrapper...)
-		}
-
 		if imagePullSecret := os.Getenv("E2E_IMAGE_PULL_SECRET"); imagePullSecret != "" {
 			By("Creating image pull secret")
 			data, err := os.ReadFile(imagePullSecret)
@@ -1979,18 +1945,17 @@ exec "$@"`
 			ytsaurus.Spec.CoreImage = images.Core
 		})
 
-		addCRIJobEnvironment := func() {
-			By("Adding exec nodes with a CRI job environment")
-			ytBuilder.WithScheduler()
-			ytBuilder.WithControllerAgents()
-			ytBuilder.WithExecNodes()
-			ytBuilder.WithDataNodes()
-			ytBuilder.WithCRIJobEnvironment()
-			ytsaurus.Spec.ExecNodes[0].JobResources.Limits[corev1.ResourceMemory] = resource.MustParse("1Gi")
-		}
+		Context("With CRI job environment", Label(ytVersion, "cri"), func() {
+			BeforeEach(func() {
+				By("Adding exec nodes with a CRI job environment")
+				ytBuilder.WithScheduler()
+				ytBuilder.WithControllerAgents()
+				ytBuilder.WithExecNodes()
+				ytBuilder.WithDataNodes()
+				ytsaurus.Spec.ExecNodes[0].JobResources.Limits[corev1.ResourceMemory] = resource.MustParse("1Gi")
+			})
 
-		checkCRIJobIsolation := func(ctx context.Context) {
-			getContainerIDs := func() map[string]string {
+			getContainerIDs := func(ctx context.Context) map[string]string {
 				GinkgoHelper()
 				pod, err := clientset.CoreV1().Pods(namespace).Get(ctx, "end-0", metav1.GetOptions{})
 				Expect(err).To(Succeed())
@@ -2002,75 +1967,81 @@ exec "$@"`
 				Expect(ids).To(HaveKeyWithValue(consts.JobsContainerName, Not(BeEmpty())))
 				return ids
 			}
-			containerIDs := getContainerIDs()
 
-			By("Exceeding the jobs sidecar memory limit")
-			op := NewVanillaOperation(ytClient)
-			op.RawSpec = map[string]any{
-				"tasks": map[string]any{
-					"test": map[string]any{
-						// Without a newline, tail buffers the input. Even if isolation breaks,
-						// it can consume only 1.25 GiB of input and then exit successfully.
-						"command":               "head -c 1280M /dev/zero | tail -n 1 >/dev/null",
-						"cpu_limit":             1,
-						"memory_limit":          2 << 30, // Above the 1 GiB parent cgroup limit.
-						"memory_reserve_factor": 0.0625,  // Reserve 128 MiB for scheduling.
-						"job_count":             1,
+			var initialContainerIDs map[string]string
+			JustBeforeEach(func(ctx context.Context) {
+				initialContainerIDs = getContainerIDs(ctx)
+
+				By("Exceeding the jobs sidecar memory limit")
+				op := NewVanillaOperation(ytClient)
+				op.RawSpec = map[string]any{
+					"tasks": map[string]any{
+						"test": map[string]any{
+							// Without a newline, tail buffers the input. Even if isolation breaks,
+							// it can consume only 1.25 GiB of input and then exit successfully.
+							"command":               "head -c 1280M /dev/zero | tail -n 1 >/dev/null",
+							"cpu_limit":             1,
+							"memory_limit":          2 << 30, // Above the 1 GiB parent cgroup limit.
+							"memory_reserve_factor": 0.0625,  // Reserve 128 MiB for scheduling.
+							"job_count":             1,
+						},
 					},
-				},
-				"fail_on_job_restart":  true,
-				"max_failed_job_count": 1,
+					"fail_on_job_restart":  true,
+					"max_failed_job_count": 1,
+				}
+				Expect(op.Start(ctx)).To(Succeed())
+				op.WaitFinish(ctx)
+				Expect(op.GetState()).To(Equal(yt.StateFailed))
+				Expect(op.Status.Result).NotTo(BeNil())
+				resultErr := op.Status.Result.Error
+				Expect(resultErr).To(HaveOccurred())
+				// The exec node reports an OOM-killed job proxy as resource_overdraft
+				// when the runtime supplies the OOM flag, or as SIGKILL otherwise.
+				if resultErr.Attributes["job_abort_reason"] != "resource_overdraft" {
+					signal := yterrors.FindErrorCode(resultErr, yterrors.CodeProcessSignal)
+					Expect(signal).To(HaveOccurred(), "expected an OOM-related job failure: %v", resultErr)
+					Expect(signal.Attributes["signal"]).To(BeNumerically("==", 9))
+				}
+			})
+
+			checkExecNodeRecovery := func(ctx context.Context) {
+				By("Checking that the exec node and its CRI sidecar can run another job without restarting")
+				NewVanillaOperation(ytClient).Run(ctx)
+				Expect(getContainerIDs(ctx)).To(Equal(initialContainerIDs))
 			}
-			Expect(op.Start(ctx)).To(Succeed())
-			op.WaitFinish(ctx)
-			Expect(op.GetState()).To(Equal(yt.StateFailed))
-			Expect(op.Status.Result).NotTo(BeNil())
-			resultErr := op.Status.Result.Error
-			Expect(resultErr).To(HaveOccurred())
-			// The exec node reports an OOM-killed job proxy as resource_overdraft
-			// when the runtime supplies the OOM flag, or as SIGKILL otherwise.
-			if resultErr.Attributes["job_abort_reason"] != "resource_overdraft" {
-				signal := yterrors.FindErrorCode(resultErr, yterrors.CodeProcessSignal)
-				Expect(signal).To(HaveOccurred(), "expected an OOM-related job failure: %v", resultErr)
-				Expect(signal.Attributes["signal"]).To(BeNumerically("==", 9))
-			}
 
-			By("Checking that the exec node and its CRI sidecar can run another job without restarting")
-			op.RawSpec = nil
-			op.Run(ctx)
-			Expect(getContainerIDs()).To(Equal(containerIDs))
-		}
+			Context("With containerd", Label("containerd"), func() {
+				BeforeEach(func() {
+					ytBuilder.WithCRIJobEnvironment()
+				})
 
-		Context("With CRI job environment", Label(ytVersion, "cri", "containerd"), func() {
-			BeforeEach(addCRIJobEnvironment)
+				It("Verify CRI job environment", checkExecNodeRecovery)
 
-			It("Verify CRI job environment", checkCRIJobIsolation)
+				Context("With nvidia runtime", Label("nvidia"), func() {
+					BeforeEach(func() {
+						if ytBuilder.Images.YtsaurusVersion.LessThan(version.MustParse("25.2.0")) {
+							Skip("Ytsaurus before 25.2 do not support nvidia runtime")
+						}
+						ytBuilder.WithNvidiaContainerRuntime()
+					})
+					It("Verify CRI job environment", checkExecNodeRecovery)
+				})
+			}) // integration cri containerd
 
-			Context("With nvidia runtime", Label("nvidia"), func() {
+			Context("With CRI-O", Label("crio"), func() {
+
 				BeforeEach(func() {
 					if ytBuilder.Images.YtsaurusVersion.LessThan(version.MustParse("25.2.0")) {
-						Skip("Ytsaurus before 25.2 do not support nvidia runtime")
+						Skip("Ytsaurus before 25.2 do not support CRI-O")
 					}
-					ytBuilder.WithNvidiaContainerRuntime()
-				})
-				It("Verify CRI job environment", checkCRIJobIsolation)
-			})
-		}) // integration cri containerd
 
-		Context("With CRI-O", Label(ytVersion, "cri", "crio"), func() {
+					ytBuilder.CRIService = ptr.To(ytv1.CRIServiceCRIO)
+					ytBuilder.WithCRIJobEnvironment()
 
-			BeforeEach(func() {
-				if ytBuilder.Images.YtsaurusVersion.LessThan(version.MustParse("25.2.0")) {
-					Skip("Ytsaurus before 25.2 do not support CRI-O")
-				}
+					if os.Getenv("YTSAURUS_CRIO_READY") == "" {
+						By("Adding CRI-O install script")
 
-				ytBuilder.CRIService = ptr.To(ytv1.CRIServiceCRIO)
-				addCRIJobEnvironment()
-
-				if os.Getenv("YTSAURUS_CRIO_READY") == "" {
-					By("Adding CRI-O install script")
-
-					installCRIOScript := `#!/bin/bash
+						installCRIOScript := `#!/bin/bash
 # Install CRI-O and CRI tools, see https://cri-o.io/
 set -eux -o pipefail
 : ${K8S_VERSION=v1.36}
@@ -2090,69 +2061,62 @@ apt update -q --error-on=any
 apt install -y --no-install-recommends cri-tools cri-o
 exec "$@"`
 
-					scripts := corev1.ConfigMap{
-						ObjectMeta: metav1.ObjectMeta{
-							Name: "scripts",
-						},
-						Data: map[string]string{
-							"install-crio.sh": installCRIOScript,
-							"wait-for-crio.sh": `#!/bin/sh
-# The exec node disables jobs if CRI-O is still installing when its startup retries expire.
-set -eu
-while [ ! -S "${CONTAINER_RUNTIME_ENDPOINT#unix://}" ]; do
-  sleep 1
-done
-exec "$@"`,
-						},
-					}
-
-					objects = append(objects, &scripts)
-					execNode := &ytsaurus.Spec.ExecNodes[0]
-					execNode.Volumes = append(execNode.Volumes, ytv1.Volume{
-						Name: "scripts",
-						VolumeSource: ytv1.VolumeSource{
-							ConfigMap: &corev1.ConfigMapVolumeSource{
-								LocalObjectReference: corev1.LocalObjectReference{
-									Name: "scripts",
-								},
-								DefaultMode: ptr.To(int32(0o555)),
+						scripts := corev1.ConfigMap{
+							ObjectMeta: metav1.ObjectMeta{
+								Name: "scripts",
 							},
-						},
-					})
-					execNode.VolumeMounts = append(execNode.VolumeMounts, corev1.VolumeMount{
-						Name:      "scripts",
-						MountPath: "/yt/scripts",
-						ReadOnly:  true,
-					})
-					execNode.EntrypointWrapper = []string{"/yt/scripts/wait-for-crio.sh"}
-					execNode.JobEnvironment.CRI.EntrypointWrapper = []string{
-						"tini",
-						"--",
-						"/yt/scripts/install-crio.sh",
+							Data: map[string]string{
+								"install-crio.sh": installCRIOScript,
+							},
+						}
+
+						objects = append(objects, &scripts)
+						execNode := &ytsaurus.Spec.ExecNodes[0]
+						execNode.Volumes = append(execNode.Volumes, ytv1.Volume{
+							Name: "scripts",
+							VolumeSource: ytv1.VolumeSource{
+								ConfigMap: &corev1.ConfigMapVolumeSource{
+									LocalObjectReference: corev1.LocalObjectReference{
+										Name: "scripts",
+									},
+									DefaultMode: ptr.To(int32(0o555)),
+								},
+							},
+						})
+						execNode.VolumeMounts = append(execNode.VolumeMounts, corev1.VolumeMount{
+							Name:      "scripts",
+							MountPath: "/yt/scripts",
+							ReadOnly:  true,
+						})
+						execNode.JobEnvironment.CRI.EntrypointWrapper = []string{
+							"tini",
+							"--",
+							"/yt/scripts/install-crio.sh",
+						}
 					}
-				}
-			})
-
-			It("Verify CRI-O job environment", Label("crun"), checkCRIJobIsolation)
-
-			Context("With runc runtime", Label("runc"), func() {
-				BeforeEach(func() {
-					ytBuilder.WithOverrides()
-					overrides := ytBuilder.Overrides
-					objects = append(objects, overrides)
-					overrides.Data["crio.conf"] = `{"crio" = { "runtime" = { "default_runtime" = "runc" }}}`
 				})
-				It("Verify CRI-O job environment", checkCRIJobIsolation)
-			})
 
-			Context("With nvidia runtime", Label("nvidia"), func() {
-				BeforeEach(func() {
-					ytBuilder.WithNvidiaContainerRuntime()
+				It("Verify CRI-O job environment", Label("crun"), checkExecNodeRecovery)
+
+				Context("With runc runtime", Label("runc"), func() {
+					BeforeEach(func() {
+						ytBuilder.WithOverrides()
+						overrides := ytBuilder.Overrides
+						objects = append(objects, overrides)
+						overrides.Data["crio.conf"] = `{"crio" = { "runtime" = { "default_runtime" = "runc" }}}`
+					})
+					It("Verify CRI-O job environment", checkExecNodeRecovery)
 				})
-				It("Verify CRI-O job environment", checkCRIJobIsolation)
-			})
 
-		}) // integration cri crio
+				Context("With nvidia runtime", Label("nvidia"), func() {
+					BeforeEach(func() {
+						ytBuilder.WithNvidiaContainerRuntime()
+					})
+					It("Verify CRI-O job environment", checkExecNodeRecovery)
+				})
+
+			}) // integration cri crio
+		})
 
 		Context("With RPC proxy", Label(ytVersion, "rpc-proxy"), func() {
 			BeforeEach(func() {

@@ -1,5 +1,6 @@
 data:
   containerd.toml: |
+    required_plugins = ["io.containerd.grpc.v1.cri"]
     root = "/yt/node-data/image-cache"
     version = 2
 

@@ -31,9 +31,10 @@ spec:
     instanceCount: 1
     jobEnvironment:
       cri:
-        apiRetryTimeoutSeconds: 120
+        apiRetryTimeoutSeconds: 300
       runtime:
         nvidia: {}
+      userSlots: 1
     jobResources:
       limits:
         cpu: "4"

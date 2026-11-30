@@ -815,10 +815,13 @@ func (b *YtsaurusBuilder) SetupCRIJobEnvironment(node *ytv1.ExecNodesSpec) {
 		Path:         "/yt/node-data/image-cache",
 	})
 	node.JobEnvironment = &ytv1.JobEnvironmentSpec{
+		// The e2e operations run one job at a time. CRI starts a sandbox for each slot.
+		UserSlots: ptr.To(1),
 		CRI: &ytv1.CRIJobEnvironmentSpec{
-			CRIService:             b.CRIService,
-			SandboxImage:           b.SandboxImage,
-			APIRetryTimeoutSeconds: ptr.To(int32(120)),
+			CRIService:   b.CRIService,
+			SandboxImage: b.SandboxImage,
+			// Allow for a containerd restart or a cold CRI-O package install during startup.
+			APIRetryTimeoutSeconds: ptr.To(int32(5 * 60)),
 			ImagePullSecret:        b.ImagePullSecret,
 			DeprecatedCgroupV1:     b.CgroupV1,
 		},
