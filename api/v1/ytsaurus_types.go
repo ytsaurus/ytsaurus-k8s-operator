@@ -910,42 +910,50 @@ type StrawberryControllerSpec struct {
 	LogToStderr bool `json:"logToStderr,omitempty"`
 }
 
+// YQLAgentSpec configures YQL agents and their optional DQ engine.
 type YQLAgentSpec struct {
 	InstanceSpec `json:",inline"`
-	// YQL DQ engine executes simple requests using shared pool of vanilla jobs.
-	// Tuning for unwired parameters could be done in config overrides and entrypoint wrapper.
+	// DQ engine settings; omitted by default, which disables DQ execution.
+	// Set to {} to execute queries using a shared pool of vanilla worker jobs.
+	// Use configOverrides to configure parameters not exposed here.
 	DQEngine *YQLDQEngineSpec `json:"dqEngine,omitempty"`
 }
 
+// YQLDQEngineSpec configures the shared pool of DQ worker jobs.
+// Unless stated otherwise, defaults are supplied by the YQL agent and may vary by version.
 type YQLDQEngineSpec struct {
-	// DQ max jobs count
+	// Maximum total number of DQ worker jobs; defaults to 150.
 	MaxJobs *int `json:"maxJobs,omitempty"`
-	// DQ jobs per operation
+	// Number of worker jobs per vanilla operation; defaults to 5.
 	JobsPerOperation *int `json:"jobsPerOperation,omitempty"`
-	// DQ requests per job
+	// Maximum concurrent DQ requests per worker job; defaults to 24.
 	WorkerCapacity *int `json:"workerCapacity,omitempty"`
-	// DQ operation pool
+	// Scheduler pool for DQ operations; defaults to the scheduler's default pool.
 	Pool string `json:"pool,omitempty"`
-	// DQ operation pool_trees
+	// Scheduler pool trees for DQ operations; defaults to the cluster's default tree.
 	PoolTrees []string `json:"poolTrees,omitempty"`
-	// DQ operation scheduling_tag_filter
+	// Scheduling tag filter for DQ operations; defaults to no tag filtering.
 	SchedulingTagFilter string `json:"schedulingTagFilter,omitempty"`
-	// DQ operation cpu_limit
+	// CPU limit per DQ worker job, in CPU cores; defaults to 6.
 	CPULimit *resource.Quantity `json:"cpuLimit,omitempty"`
-	// DQ operation memory_limit
+	// Memory limit per DQ worker job; defaults to 60Gi.
 	MemoryLimit *resource.Quantity `json:"memoryLimit,omitempty"`
-	// DQ operation artifacts cache size
+	// Artifact cache size per DQ worker job; defaults to 6G (6,000,000,000 bytes).
 	CacheSize *resource.Quantity `json:"cacheSize,omitempty"`
-	// DQ operation use tmpfs for artifacts
+	// Store worker artifacts in tmpfs; defaults to true.
 	UseTmpFS *bool `json:"useTmpfs,omitempty"`
-	// DQ artifacts replication_factor
+	// Replication factor for DQ artifacts; defaults to min(10, data node count).
 	UploadReplicationFactor *int `json:"uploadReplicationFactor,omitempty"`
-	// DQ gateway default settings
+	// DQ gateway setting overrides; defaults to no overrides.
+	// See: https://ytsaurus.tech/docs/en/yql/syntax/pragma/yt
 	GatewayDefaultSettings []YQLGatewayAttrSpec `json:"gatewayDefaultSettings,omitempty"`
 }
 
+// YQLGatewayAttrSpec overrides a YQL gateway setting.
 type YQLGatewayAttrSpec struct {
-	Name  string `json:"name"`
+	// Name of the gateway setting.
+	Name string `json:"name"`
+	// Value of the gateway setting, encoded as a string.
 	Value string `json:"value"`
 }
 
