@@ -227,10 +227,11 @@ func (cri *CRIConfigGenerator) GetCRIOConfig() ([]byte, error) {
 }
 
 func (cri *CRIConfigGenerator) GetContainerdConfig() ([]byte, error) {
+	const criPlugin = "io.containerd.grpc.v1.cri"
 	runtimes, defaultRuntimeName := cri.getContainerdRuntimes()
 
 	plugins := map[string]any{
-		"io.containerd.grpc.v1.cri": map[string]any{
+		criPlugin: map[string]any{
 			"sandbox_image":               cri.Spec.SandboxImage,
 			"restrict_oom_score_adj":      true,
 			"image_pull_progress_timeout": "5m0s",
@@ -262,7 +263,8 @@ func (cri *CRIConfigGenerator) GetContainerdConfig() ([]byte, error) {
 			"gid":     0,
 		},
 
-		"plugins": plugins,
+		"plugins":          plugins,
+		"required_plugins": []string{criPlugin},
 	}
 
 	if cri.MonitoringPort != 0 {

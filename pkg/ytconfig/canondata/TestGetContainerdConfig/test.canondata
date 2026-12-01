@@ -33,6 +33,9 @@
             "sandbox_image"="registry.k8s.io/pause:3.8";
         };
     };
+    "required_plugins"=[
+        "io.containerd.grpc.v1.cri";
+    ];
     root="/yt/hdd1/images";
     version=2;
 }

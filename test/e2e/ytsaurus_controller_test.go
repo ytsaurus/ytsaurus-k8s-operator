@@ -36,6 +36,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -659,36 +660,6 @@ var _ = Describe("Basic e2e test for Ytsaurus controller", Label("e2e"), func() 
 	})
 
 	JustBeforeEach(func(ctx context.Context) {
-		if len(ytsaurus.Spec.ExecNodes) == 0 {
-			return
-		}
-
-		op := NewVanillaOperation(ytClient)
-		op.RawSpec = map[string]any{
-			"tasks": map[string]any{
-				"test": map[string]any{
-					"command":               "tail /dev/zero",
-					"cpu_limit":             1,
-					"memory_limit":          100 << 30, // 100GiB
-					"memory_reserve_factor": 0x1p-10,   // 100MiB
-					"job_count":             1,
-				},
-			},
-			"fail_on_job_restart":  true,
-			"max_failed_job_count": 1,
-		}
-
-		By("Provoking OOM killer")
-		Expect(op.Start(ctx)).To(Succeed())
-		op.WaitFinish(ctx)
-		Expect(op.GetState()).To(Equal(yt.StateFailed))
-
-		By("Checking node is alive")
-		op.RawSpec = nil
-		op.Run(ctx)
-	})
-
-	JustBeforeEach(func(ctx context.Context) {
 		if len(ytsaurus.Spec.ExecNodes) == 0 || len(ytsaurus.Spec.DataNodes) == 0 {
 			log.Info("Skipping testing map operations without exec or data nodes")
 			return
@@ -910,6 +881,7 @@ var _ = Describe("Basic e2e test for Ytsaurus controller", Label("e2e"), func() 
 
 					By("Waiting cluster update completes")
 					EventuallyYtsaurus(ctx, ytsaurus, upgradeTimeout).Should(HaveClusterStateRunning())
+					waitForTabletCellMapAfterUpgrade(ctx, ytClient)
 					checkClusterHealth(ctx, ytClient)
 					checkChunkLocations(ytClient)
 
@@ -978,6 +950,7 @@ var _ = Describe("Basic e2e test for Ytsaurus controller", Label("e2e"), func() 
 
 					By("Waiting cluster update completes")
 					EventuallyYtsaurus(ctx, ytsaurus, upgradeTimeout).Should(HaveClusterStateRunning())
+					waitForTabletCellMapAfterUpgrade(ctx, ytClient)
 					checkClusterHealth(ctx, ytClient)
 					checkChunkLocations(ytClient)
 
@@ -1252,37 +1225,41 @@ var _ = Describe("Basic e2e test for Ytsaurus controller", Label("e2e"), func() 
 				ytBuilder.WithOverrides()
 				overrides = ytBuilder.Overrides
 				objects = append(objects, overrides)
-
-				By("Adding CRI job environment")
-				ytBuilder.WithCRIJobEnvironment()
-				ytsaurus.Spec.UpdatePlan = []ytv1.ComponentUpdateSelector{
-					{Component: ytv1.Component{Type: consts.DiscoveryType}},
-					{Component: ytv1.Component{Type: consts.ExecNodeType}},
-				}
 			})
 
-			It("ConfigOverrides update should trigger reconciliation", func(ctx context.Context) {
-				By("Updating config overrides")
-				overrides.Data["ytserver-discovery.yson"] = `{resource_limits = {total_memory = 123456789;};}`
-				overrides.Data["containerd.toml"] = `{"plugins" = {"io.containerd.grpc.v1.cri" = {registry = {configs = {"cr.test" = {auth = {username = user; password = password;}}}}}}}`
-				UpdateObject(ctx, overrides)
+			Context("With a containerd exec node", func() {
+				BeforeEach(func() {
+					By("Adding CRI job environment")
+					ytBuilder.WithCRIJobEnvironment()
+					ytsaurus.Spec.UpdatePlan = []ytv1.ComponentUpdateSelector{
+						{Component: ytv1.Component{Type: consts.DiscoveryType}},
+						{Component: ytv1.Component{Type: consts.ExecNodeType}},
+					}
+				})
 
-				By("Waiting cluster update starts")
-				EventuallyYtsaurus(ctx, ytsaurus, reactionTimeout).Should(HaveClusterStateUpdating())
-				Expect(ytsaurus).Should(HaveClusterUpdatingComponents(
-					consts.DiscoveryType,
-					consts.ExecNodeType,
-				)) // change in containerd.toml must trigger exec node update
+				It("ConfigOverrides update should trigger reconciliation", func(ctx context.Context) {
+					By("Updating config overrides")
+					overrides.Data["ytserver-discovery.yson"] = `{resource_limits = {total_memory = 123456789;};}`
+					overrides.Data["containerd.toml"] = `{"plugins" = {"io.containerd.grpc.v1.cri" = {registry = {configs = {"cr.test" = {auth = {username = user; password = password;}}}}}}}`
+					UpdateObject(ctx, overrides)
 
-				By("Waiting cluster update completes")
-				EventuallyYtsaurus(ctx, ytsaurus, upgradeTimeout).Should(HaveClusterStateRunning())
+					By("Waiting cluster update starts")
+					EventuallyYtsaurus(ctx, ytsaurus, reactionTimeout).Should(HaveClusterStateUpdating())
+					Expect(ytsaurus).Should(HaveClusterUpdatingComponents(
+						consts.DiscoveryType,
+						consts.ExecNodeType,
+					)) // change in containerd.toml must trigger exec node update
 
-				podsAfterUpdate := getComponentPods(ctx, namespace)
-				pods := getChangedPods(podsBeforeUpdate, podsAfterUpdate)
-				Expect(pods.Heated).To(BeEmpty(), "heated")
-				Expect(pods.Created).To(BeEmpty(), "created")
-				Expect(pods.Deleted).To(BeEmpty(), "deleted")
-				Expect(pods.Updated).To(ConsistOf("ds-0", "end-0"), "updated")
+					By("Waiting cluster update completes")
+					EventuallyYtsaurus(ctx, ytsaurus, upgradeTimeout).Should(HaveClusterStateRunning())
+
+					podsAfterUpdate := getComponentPods(ctx, namespace)
+					pods := getChangedPods(podsBeforeUpdate, podsAfterUpdate)
+					Expect(pods.Heated).To(BeEmpty(), "heated")
+					Expect(pods.Created).To(BeEmpty(), "created")
+					Expect(pods.Deleted).To(BeEmpty(), "deleted")
+					Expect(pods.Updated).To(ConsistOf("ds-0", "end-0"), "updated")
+				})
 			})
 
 			It("Applies cypress patch by config overrides", func(ctx context.Context) {
@@ -1968,56 +1945,103 @@ var _ = Describe("Basic e2e test for Ytsaurus controller", Label("e2e"), func() 
 			ytsaurus.Spec.CoreImage = images.Core
 		})
 
-		Context("With CRI job environment", Label(ytVersion, "cri", "containerd"), func() {
-
+		Context("With CRI job environment", Label(ytVersion, "cri"), func() {
 			BeforeEach(func() {
-				By("Adding exec nodes")
+				By("Adding exec nodes with a CRI job environment")
 				ytBuilder.WithScheduler()
 				ytBuilder.WithControllerAgents()
 				ytBuilder.WithExecNodes()
 				ytBuilder.WithDataNodes()
-
-				By("Adding CRI job environment")
-				ytBuilder.WithCRIJobEnvironment()
+				ytsaurus.Spec.ExecNodes[0].JobResources.Limits[corev1.ResourceMemory] = resource.MustParse("1Gi")
 			})
 
-			It("Verify CRI job environment", func(ctx context.Context) {
-				// TODO(khlebnikov): Check docker image and resource limits.
+			getContainerIDs := func(ctx context.Context) map[string]string {
+				GinkgoHelper()
+				pod, err := clientset.CoreV1().Pods(namespace).Get(ctx, "end-0", metav1.GetOptions{})
+				Expect(err).To(Succeed())
+				ids := make(map[string]string)
+				for _, status := range pod.Status.ContainerStatuses {
+					ids[status.Name] = status.ContainerID
+				}
+				Expect(ids).To(HaveKeyWithValue(consts.YTServerContainerName, Not(BeEmpty())))
+				Expect(ids).To(HaveKeyWithValue(consts.JobsContainerName, Not(BeEmpty())))
+				return ids
+			}
+
+			var initialContainerIDs map[string]string
+			JustBeforeEach(func(ctx context.Context) {
+				initialContainerIDs = getContainerIDs(ctx)
+
+				By("Exceeding the jobs sidecar memory limit")
+				op := NewVanillaOperation(ytClient)
+				op.RawSpec = map[string]any{
+					"tasks": map[string]any{
+						"test": map[string]any{
+							// Without a newline, tail buffers the input. Even if isolation breaks,
+							// it can consume only 1.25 GiB of input and then exit successfully.
+							"command":               "head -c 1280M /dev/zero | tail -n 1 >/dev/null",
+							"cpu_limit":             1,
+							"memory_limit":          2 << 30, // Above the 1 GiB parent cgroup limit.
+							"memory_reserve_factor": 0.0625,  // Reserve 128 MiB for scheduling.
+							"job_count":             1,
+						},
+					},
+					"fail_on_job_restart":  true,
+					"max_failed_job_count": 1,
+				}
+				Expect(op.Start(ctx)).To(Succeed())
+				op.WaitFinish(ctx)
+				Expect(op.GetState()).To(Equal(yt.StateFailed))
+				Expect(op.Status.Result).NotTo(BeNil())
+				resultErr := op.Status.Result.Error
+				Expect(resultErr).To(HaveOccurred())
+				// The exec node reports an OOM-killed job proxy as resource_overdraft
+				// when the runtime supplies the OOM flag, or as SIGKILL otherwise.
+				if resultErr.Attributes["job_abort_reason"] != "resource_overdraft" {
+					signal := yterrors.FindErrorCode(resultErr, yterrors.CodeProcessSignal)
+					Expect(signal).To(HaveOccurred(), "expected an OOM-related job failure: %v", resultErr)
+					Expect(signal.Attributes["signal"]).To(BeNumerically("==", 9))
+				}
 			})
 
-			Context("With nvidia runtime", Label("nvidia"), func() {
+			checkExecNodeRecovery := func(ctx context.Context) {
+				By("Checking that the exec node and its CRI sidecar can run another job without restarting")
+				NewVanillaOperation(ytClient).Run(ctx)
+				Expect(getContainerIDs(ctx)).To(Equal(initialContainerIDs))
+			}
+
+			Context("With containerd", Label("containerd"), func() {
+				BeforeEach(func() {
+					ytBuilder.WithCRIJobEnvironment()
+				})
+
+				It("Verify CRI job environment", checkExecNodeRecovery)
+
+				Context("With nvidia runtime", Label("nvidia"), func() {
+					BeforeEach(func() {
+						if ytBuilder.Images.YtsaurusVersion.LessThan(version.MustParse("25.2.0")) {
+							Skip("Ytsaurus before 25.2 do not support nvidia runtime")
+						}
+						ytBuilder.WithNvidiaContainerRuntime()
+					})
+					It("Verify CRI job environment", checkExecNodeRecovery)
+				})
+			}) // integration cri containerd
+
+			Context("With CRI-O", Label("crio"), func() {
+
 				BeforeEach(func() {
 					if ytBuilder.Images.YtsaurusVersion.LessThan(version.MustParse("25.2.0")) {
-						Skip("Ytsaurus before 25.2 do not support nvidia runtime")
+						Skip("Ytsaurus before 25.2 do not support CRI-O")
 					}
-					ytBuilder.WithNvidiaContainerRuntime()
-				})
-				It("Verify CRI job environment", func(ctx context.Context) {
-				})
-			})
-		}) // integration cri containerd
 
-		Context("With CRI-O", Label(ytVersion, "cri", "crio"), func() {
+					ytBuilder.CRIService = ptr.To(ytv1.CRIServiceCRIO)
+					ytBuilder.WithCRIJobEnvironment()
 
-			BeforeEach(func() {
-				if ytBuilder.Images.YtsaurusVersion.LessThan(version.MustParse("25.2.0")) {
-					Skip("Ytsaurus before 25.2 do not support CRI-O")
-				}
+					if os.Getenv("YTSAURUS_CRIO_READY") == "" {
+						By("Adding CRI-O install script")
 
-				By("Adding exec nodes")
-				ytBuilder.WithScheduler()
-				ytBuilder.WithControllerAgents()
-				ytBuilder.WithExecNodes()
-				ytBuilder.WithDataNodes()
-
-				By("Adding CRI-O job environment")
-				ytBuilder.CRIService = ptr.To(ytv1.CRIServiceCRIO)
-				ytBuilder.WithCRIJobEnvironment()
-
-				if os.Getenv("YTSAURUS_CRIO_READY") == "" {
-					By("Adding CRI-O install script")
-
-					installCRIOScript := `#!/bin/bash
+						installCRIOScript := `#!/bin/bash
 # Install CRI-O and CRI tools, see https://cri-o.io/
 set -eux -o pipefail
 : ${K8S_VERSION=v1.36}
@@ -2037,65 +2061,62 @@ apt update -q --error-on=any
 apt install -y --no-install-recommends cri-tools cri-o
 exec "$@"`
 
-					scripts := corev1.ConfigMap{
-						ObjectMeta: metav1.ObjectMeta{
-							Name: "scripts",
-						},
-						Data: map[string]string{
-							"install-crio.sh": installCRIOScript,
-						},
-					}
-
-					objects = append(objects, &scripts)
-					execNode := &ytsaurus.Spec.ExecNodes[0]
-					execNode.Volumes = append(execNode.Volumes, ytv1.Volume{
-						Name: "scripts",
-						VolumeSource: ytv1.VolumeSource{
-							ConfigMap: &corev1.ConfigMapVolumeSource{
-								LocalObjectReference: corev1.LocalObjectReference{
-									Name: "scripts",
-								},
-								DefaultMode: ptr.To(int32(0o555)),
+						scripts := corev1.ConfigMap{
+							ObjectMeta: metav1.ObjectMeta{
+								Name: "scripts",
 							},
-						},
-					})
-					execNode.VolumeMounts = append(execNode.VolumeMounts, corev1.VolumeMount{
-						Name:      "scripts",
-						MountPath: "/yt/scripts",
-						ReadOnly:  true,
-					})
-					execNode.JobEnvironment.CRI.EntrypointWrapper = []string{
-						"tini",
-						"--",
-						"/yt/scripts/install-crio.sh",
+							Data: map[string]string{
+								"install-crio.sh": installCRIOScript,
+							},
+						}
+
+						objects = append(objects, &scripts)
+						execNode := &ytsaurus.Spec.ExecNodes[0]
+						execNode.Volumes = append(execNode.Volumes, ytv1.Volume{
+							Name: "scripts",
+							VolumeSource: ytv1.VolumeSource{
+								ConfigMap: &corev1.ConfigMapVolumeSource{
+									LocalObjectReference: corev1.LocalObjectReference{
+										Name: "scripts",
+									},
+									DefaultMode: ptr.To(int32(0o555)),
+								},
+							},
+						})
+						execNode.VolumeMounts = append(execNode.VolumeMounts, corev1.VolumeMount{
+							Name:      "scripts",
+							MountPath: "/yt/scripts",
+							ReadOnly:  true,
+						})
+						execNode.JobEnvironment.CRI.EntrypointWrapper = []string{
+							"tini",
+							"--",
+							"/yt/scripts/install-crio.sh",
+						}
 					}
-				}
-			})
-
-			It("Verify CRI-O job environment", Label("crun"), func(ctx context.Context) {
-				// TODO(khlebnikov): Check docker image and resource limits.
-			})
-
-			Context("With runc runtime", Label("runc"), func() {
-				BeforeEach(func() {
-					ytBuilder.WithOverrides()
-					overrides := ytBuilder.Overrides
-					objects = append(objects, overrides)
-					overrides.Data["crio.conf"] = `{"crio" = { "runtime" = { "default_runtime" = "runc" }}}`
 				})
-				It("Verify CRI-O job environment", func(ctx context.Context) {
-				})
-			})
 
-			Context("With nvidia runtime", Label("nvidia"), func() {
-				BeforeEach(func() {
-					ytBuilder.WithNvidiaContainerRuntime()
-				})
-				It("Verify CRI-O job environment", func(ctx context.Context) {
-				})
-			})
+				It("Verify CRI-O job environment", Label("crun"), checkExecNodeRecovery)
 
-		}) // integration cri crio
+				Context("With runc runtime", Label("runc"), func() {
+					BeforeEach(func() {
+						ytBuilder.WithOverrides()
+						overrides := ytBuilder.Overrides
+						objects = append(objects, overrides)
+						overrides.Data["crio.conf"] = `{"crio" = { "runtime" = { "default_runtime" = "runc" }}}`
+					})
+					It("Verify CRI-O job environment", checkExecNodeRecovery)
+				})
+
+				Context("With nvidia runtime", Label("nvidia"), func() {
+					BeforeEach(func() {
+						ytBuilder.WithNvidiaContainerRuntime()
+					})
+					It("Verify CRI-O job environment", checkExecNodeRecovery)
+				})
+
+			}) // integration cri crio
+		})
 
 		Context("With RPC proxy", Label(ytVersion, "rpc-proxy"), func() {
 			BeforeEach(func() {
@@ -3112,6 +3133,15 @@ var _ = Describe("Spec version lock test", Label("version_lock"), Ordered, func(
 		Expect(k8sClient.Delete(ctx, &namespaceObject)).Should(Succeed())
 	})
 })
+
+func waitForTabletCellMapAfterUpgrade(ctx context.Context, ytClient yt.Client) {
+	By("Waiting for the tablet cell map after the master image upgrade")
+	// When upgrading to 25.3 the master rebuilds this map from the old snapshot.
+	// The world initializer retries every five minutes if its first transaction fails.
+	Eventually(ctx, func(ctx context.Context) (bool, error) {
+		return ytClient.NodeExists(ctx, ypath.Path(consts.TabletCellsPath), nil)
+	}, 10*time.Minute, 5*time.Second).Should(BeTrueBecause("//sys/tablet_cells should exist after the upgrade"))
+}
 
 func checkClusterHealth(ctx context.Context, ytClient yt.Client) {
 	By("Checking that cluster is alive")
