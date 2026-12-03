@@ -37,7 +37,7 @@ func TestSpytQueryTrackerDynamicConfig(t *testing.T) {
 	}
 	require.NoError(t, yson.Unmarshal([]byte(strings.TrimSuffix(configYson, "'")), &config))
 	require.Equal(t, "minisaurus", config.DefaultCluster)
-	require.Equal(t, "4.2.1", config.SparkVersion)
+	require.Equal(t, "3.5.9", config.SparkVersion)
 	require.Equal(t, "2.11.2", config.SpytVersion)
 	require.Equal(t, []string{"minisaurus"}, config.ProxyConfig.Clusters)
 	require.NotContains(t, config.ProxyConfig.DefaultSettings, "spark_conf")
@@ -48,23 +48,17 @@ func TestSpytQueryTrackerDynamicConfigGuards(t *testing.T) {
 		name          string
 		image         string
 		sparkVersions []string
-		wantError     string
 	}{
 		{name: "no versions", image: "spyt:2.11.2"},
-		{name: "no image tag", image: "spyt", sparkVersions: []string{"3.2.2"}},
-		{name: "no image", sparkVersions: []string{"3.2.2"}},
-		{name: "incompatible latest version", image: "spyt:2.11.2", sparkVersions: []string{"4.2.1", "5.0.0"}, wantError: "only Spark 3.5.x and 4.x"},
+		{name: "no image tag", image: "spyt", sparkVersions: []string{"3.5.9"}},
+		{name: "no image", sparkVersions: []string{"3.5.9"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			spyt := &Spyt{spyt: apiproxy.NewSpyt(&ytv1.Spyt{Spec: ytv1.SpytSpec{
 				Image: tt.image, SparkVersions: tt.sparkVersions,
 			}}, nil, nil, nil)}
 			command, err := spyt.buildQueryTrackerDynamicConfigCommand()
-			if tt.wantError != "" {
-				require.ErrorContains(t, err, tt.wantError)
-			} else {
-				require.NoError(t, err)
-			}
+			require.NoError(t, err)
 			require.Empty(t, command)
 		})
 	}

@@ -60,8 +60,8 @@ spec:
                 description: Use only local artifacts for spark distribution setup.
                 type: boolean
               sparkVersions:
-                description: The most recent version is used for query tracker dynamic
-                  config.
+                description: If multiple versions are provided, only the first one
+                  is used for query tracker...
                 items:
                   type: string
                 type: array

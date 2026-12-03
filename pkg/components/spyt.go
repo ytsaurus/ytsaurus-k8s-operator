@@ -95,10 +95,6 @@ func (s *Spyt) buildQueryTrackerDynamicConfigCommand() (string, error) {
 	if spytVersion == "" {
 		return "", nil
 	}
-	sparkVersion, err := version.LatestSpytQueryTrackerSparkVersion(sparkVersions)
-	if err != nil {
-		return "", err
-	}
 
 	config := map[string]any{
 		"default_cluster": s.labeller.GetClusterName(),
@@ -110,7 +106,7 @@ func (s *Spyt) buildQueryTrackerDynamicConfigCommand() (string, error) {
 				"executor_memory": "8G",
 			},
 		},
-		"spark_version": sparkVersion,
+		"spark_version": sparkVersions[0],
 		"spyt_version":  spytVersion,
 	}
 	configYson, err := yson.MarshalFormat(config, yson.FormatPretty)

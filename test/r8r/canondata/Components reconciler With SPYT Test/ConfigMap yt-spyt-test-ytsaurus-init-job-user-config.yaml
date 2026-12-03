@@ -66,7 +66,7 @@ data:
                 "num_executors"=3;
             };
         };
-        "spark_version"="4.2.1";
+        "spark_version"="3.5.9";
         "spyt_version"="2.11.2";
     }'
 metadata:
