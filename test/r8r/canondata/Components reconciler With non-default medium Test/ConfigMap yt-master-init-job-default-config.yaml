@@ -112,6 +112,7 @@ data:
     if [ $(/usr/bin/yt exists //sys/@provision_lock) = 'true' ]; then
     /usr/bin/yt set //sys/@cluster_name 'test-ytsaurus'
     fi
+    /usr/bin/yt create --recursive --ignore-existing document //sys/client_config/default --attributes '{value={}}'
     /usr/bin/yt get //sys/media/cache/@name || /usr/bin/yt create domestic_medium --attr '{name=cache;}' || /usr/bin/yt create medium --attr '{name=cache;}'
     /usr/bin/yt get //sys/accounts/sys/@resource_limits/disk_space_per_medium/cache || /usr/bin/yt set //sys/accounts/sys/@resource_limits/disk_space_per_medium/cache 1073741824
     /usr/bin/yt get //sys/media/slot/@name || /usr/bin/yt create domestic_medium --attr '{name=slot;}' || /usr/bin/yt create medium --attr '{name=slot;}'
