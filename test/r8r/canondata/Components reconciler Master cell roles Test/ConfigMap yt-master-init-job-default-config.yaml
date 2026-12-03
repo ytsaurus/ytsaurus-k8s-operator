@@ -188,6 +188,7 @@ data:
     if [ $(/usr/bin/yt exists //sys/@provision_lock) = 'true' ]; then
     /usr/bin/yt set //sys/@cluster_name 'test-ytsaurus'
     fi
+    /usr/bin/yt create --recursive --ignore-existing document //sys/client_config/default --attributes '{value={}}'
 
     fi
 

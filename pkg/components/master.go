@@ -445,6 +445,7 @@ func (m *Master) scriptInitialization() ([]string, error) {
 		"/usr/bin/yt create map_node //home --ignore-existing",
 		RunIfExists("//sys/@provision_lock", fmt.Sprintf("/usr/bin/yt set //sys/@cluster_connection '%s'", string(connConfig))),
 		RunIfExists("//sys/@provision_lock", fmt.Sprintf("/usr/bin/yt set //sys/@cluster_name '%s'", clusterConn.ClusterName)),
+		"/usr/bin/yt create --recursive --ignore-existing document //sys/client_config/default --attributes '{value={}}'",
 		m.initMedia(),
 	}
 
