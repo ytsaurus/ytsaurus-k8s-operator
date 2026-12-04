@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"go.ytsaurus.tech/yt/go/ypath"
@@ -92,22 +91,33 @@ func (qt *QueryTracker) Fetch(ctx context.Context) error {
 func (qt *QueryTracker) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
 
-	if qt.ytsaurus.GetClusterState() == ytv1.ClusterStateUpdating {
-		if IsUpdatingComponent(qt.ytsaurus, qt) {
-			// Handle bulk update with pre-checks
+	runStateJob := false
+	if qt.ytsaurus.IsUpdating() {
+		if !IsUpdatingComponent(qt.ytsaurus, qt) {
+			return ComponentStatusReadyAfter("Not updating component"), nil
+		}
+		switch state := qt.getWorkloadUpdateState(); state {
+		case ytv1.UpdateStateWaitingForQTStateUpdatingPrepare, ytv1.UpdateStateWaitingForQTStateUpdate:
+			if qt.ytsaurus.IsUpdateStatusConditionTrue(consts.ConditionQTStateUpdated) {
+				return ComponentStatusReady(), nil
+			}
+			needsJob := qt.server.getInstanceCount() > 0 && !qt.ytsaurusClient.ShouldSkipCypressOperations()
+			if !qt.ytsaurus.IsUpdateStatusConditionTrue(consts.ConditionQTStatePreparedForUpdating) {
+				return qt.prepareStateUpdate(ctx, dry, needsJob), nil
+			}
+			if state == ytv1.UpdateStateWaitingForQTStateUpdatingPrepare {
+				return ComponentStatusReady(), nil
+			}
+			if !needsJob || qt.initQTState.IsCompleted() {
+				return qt.finishStateUpdate(ctx, dry), nil
+			}
+			runStateJob = true
+		case ytv1.UpdateStateWaitingForPodsRemoval, ytv1.UpdateStateWaitingForPodsCreation:
 			if status, err := handleBulkUpdatingClusterState(ctx, qt.ytsaurus, qt, &qt.component, qt.server, dry); status != nil {
 				return *status, err
 			}
-
-			if status, err := qt.updateQTState(ctx, dry); status != nil {
-				return *status, err
-			}
-			if qt.ytsaurus.GetUpdateState() != ytv1.UpdateStateWaitingForPodsCreation &&
-				qt.ytsaurus.GetUpdateState() != ytv1.UpdateStateWaitingForQTStateUpdate {
-				return ComponentStatusReady(), err
-			}
-		} else {
-			return ComponentStatusReadyAfter("Not updating component"), err
+		default:
+			return ComponentStatusReady(), nil
 		}
 	}
 
@@ -122,9 +132,11 @@ func (qt *QueryTracker) Sync(ctx context.Context, dry bool) (ComponentStatus, er
 		return ComponentStatusWaitingFor(qt.secret.Name()), err
 	}
 
-	// TODO: Refactor this mess.
 	if status, err := qt.setup(ctx, dry); !status.IsReady() || err != nil {
 		return status, err
+	}
+	if runStateJob {
+		return qt.syncStateJob(ctx, dry)
 	}
 
 	if qt.NeedSync() {
@@ -135,15 +147,9 @@ func (qt *QueryTracker) Sync(ctx context.Context, dry bool) (ComponentStatus, er
 		return ComponentStatusWaitingFor("components"), err
 	}
 
-	if status, err := qt.ArePodsReady(ctx); !status.IsReady() || err != nil {
+	if status, err := qt.ArePodsReady(ctx); err != nil || !status.IsReady() {
 		return status, err
 	}
-
-	// FIXME: Refactor this mess. During update flow sync must do only actions for current update phase.
-	if qt.ytsaurus.GetClusterState() == ytv1.ClusterStateUpdating && qt.ytsaurus.GetUpdateState() == ytv1.UpdateStateWaitingForPodsCreation {
-		return ComponentStatusReady(), nil
-	}
-
 	return ComponentStatusReady(), nil
 }
 
@@ -160,7 +166,7 @@ func (qt *QueryTracker) setup(ctx context.Context, dry bool) (ComponentStatus, e
 	}
 
 	for _, tnd := range qt.tabletNodes {
-		if tndStatus := tnd.GetStatus(); !tndStatus.IsRunning() {
+		if tndStatus := servingDependencyStatus(qt.ytsaurus, tnd); !tndStatus.IsRunning() {
 			return tndStatus.Blocker(), nil
 		}
 	}
@@ -200,12 +206,11 @@ func (qt *QueryTracker) setup(ctx context.Context, dry bool) (ComponentStatus, e
 		})
 	}
 
-	if !dry {
-		qt.prepareInitQueryTrackerState()
-	}
-	status, err := qt.initQTState.Sync(ctx, dry)
-	if err != nil || status.SyncStatus != SyncStatusReady {
-		return status, err
+	// During an update the migration runs from the group's own post-update step.
+	if !qt.ytsaurus.IsUpdating() {
+		if status, err := qt.syncStateJob(ctx, dry); err != nil || !status.IsReady() {
+			return status, err
+		}
 	}
 
 	if qt.ytsaurus.IsStatusConditionTrue(qt.initCondition) {
@@ -418,50 +423,45 @@ func (qt *QueryTracker) createInitQueryTrackerStateScript() ([]string, error) {
 	return script, nil
 }
 
-func (qt *QueryTracker) prepareInitQueryTrackerState() {
-	job := qt.initQTState.Build()
-	container := &job.Spec.Template.Spec.Containers[0]
-	container.EnvFrom = []corev1.EnvFromSource{qt.secret.GetEnvSource()}
-}
-
-func (qt *QueryTracker) updateQTState(ctx context.Context, dry bool) (*ComponentStatus, error) {
-	var err error
-	switch qt.ytsaurus.GetUpdateState() {
-	case ytv1.UpdateStateWaitingForQTStateUpdatingPrepare:
-		if !dry {
-			qt.initQTState.Restart()
-			qt.setConditionQTStatePreparedForUpdating(ctx)
-		}
-		return ptr.To(SimpleStatus(SyncStatusUpdating)), nil
-	case ytv1.UpdateStateWaitingForQTStateUpdate:
-		if !qt.initQTState.IsCompleted() {
-			return nil, nil
-		}
-		if !dry {
-			qt.setConditionQTStateUpdated(ctx)
-		}
-		return ptr.To(SimpleStatus(SyncStatusUpdating)), err
-	default:
-		return nil, nil
+func (qt *QueryTracker) syncStateJob(ctx context.Context, dry bool) (ComponentStatus, error) {
+	if !dry {
+		job := qt.initQTState.Build()
+		job.Spec.Template.Spec.Containers[0].EnvFrom = []corev1.EnvFromSource{qt.secret.GetEnvSource()}
 	}
+	return qt.initQTState.Sync(ctx, dry)
 }
 
-func (qt *QueryTracker) setConditionQTStatePreparedForUpdating(ctx context.Context) {
-	qt.ytsaurus.SetUpdateStatusCondition(ctx, metav1.Condition{
-		Type:    consts.ConditionQTStatePreparedForUpdating,
-		Status:  metav1.ConditionTrue,
-		Reason:  "QTStatePreparedForUpdating",
-		Message: "Query Tracker state prepared for updating",
-	})
+func (qt *QueryTracker) prepareStateUpdate(ctx context.Context, dry, needsJob bool) ComponentStatus {
+	if !dry {
+		if needsJob {
+			qt.initQTState.Restart()
+		}
+		qt.ytsaurus.SetUpdateStatusCondition(ctx, metav1.Condition{
+			Type:    consts.ConditionQTStatePreparedForUpdating,
+			Status:  metav1.ConditionTrue,
+			Reason:  "QTStatePreparedForUpdating",
+			Message: "Query Tracker state prepared for updating",
+		})
+		qt.ytsaurus.SetUpdateStatusCondition(ctx, metav1.Condition{
+			Type:    consts.ConditionQTStateUpdated,
+			Status:  metav1.ConditionFalse,
+			Reason:  string(ytv1.UpdateStateWaitingForQTStateUpdate),
+			Message: "Waiting for the query tracker state migration job",
+		})
+	}
+	return ComponentStatusUpdating("Preparing query tracker state migration")
 }
 
-func (qt *QueryTracker) setConditionQTStateUpdated(ctx context.Context) {
-	qt.ytsaurus.SetUpdateStatusCondition(ctx, metav1.Condition{
-		Type:    consts.ConditionQTStateUpdated,
-		Status:  metav1.ConditionTrue,
-		Reason:  "QTStateUpdated",
-		Message: "Query tracker state updated",
-	})
+func (qt *QueryTracker) finishStateUpdate(ctx context.Context, dry bool) ComponentStatus {
+	if !dry {
+		qt.ytsaurus.SetUpdateStatusCondition(ctx, metav1.Condition{
+			Type:    consts.ConditionQTStateUpdated,
+			Status:  metav1.ConditionTrue,
+			Reason:  "QTStateUpdated",
+			Message: "Query tracker state updated",
+		})
+	}
+	return ComponentStatusUpdating("Recording query tracker state migration completion")
 }
 
 func (qt *QueryTracker) UpdatePreCheck(ctx context.Context) ComponentStatus {

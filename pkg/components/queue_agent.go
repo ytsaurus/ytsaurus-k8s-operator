@@ -8,7 +8,6 @@ import (
 	"go.ytsaurus.tech/yt/go/yt"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
@@ -95,23 +94,19 @@ func (qa *QueueAgent) Fetch(ctx context.Context) error {
 func (qa *QueueAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
 
-	if qa.ytsaurus.GetClusterState() == ytv1.ClusterStateUpdating {
-		if IsUpdatingComponent(qa.ytsaurus, qa) {
-			// Handle bulk update with pre-checks
+	if qa.ytsaurus.IsUpdating() {
+		if !IsUpdatingComponent(qa.ytsaurus, qa) {
+			return ComponentStatusReadyAfter("Not updating component"), nil
+		}
+		switch state := qa.getWorkloadUpdateState(); state {
+		case ytv1.UpdateStateWaitingForQAStateUpdatingPrepare, ytv1.UpdateStateWaitingForQAStateUpdate:
+			return qa.updateQAState(ctx, dry, state)
+		case ytv1.UpdateStateWaitingForPodsRemoval, ytv1.UpdateStateWaitingForPodsCreation:
 			if status, err := handleBulkUpdatingClusterState(ctx, qa.ytsaurus, qa, &qa.component, qa.server, dry); status != nil {
 				return *status, err
 			}
-
-			if status, err := qa.updateQAState(ctx, dry); status != nil {
-				return *status, err
-			}
-
-			if qa.ytsaurus.GetUpdateState() != ytv1.UpdateStateWaitingForPodsCreation &&
-				qa.ytsaurus.GetUpdateState() != ytv1.UpdateStateWaitingForQAStateUpdate {
-				return ComponentStatusReady(), err
-			}
-		} else {
-			return ComponentStatusReadyAfter("Not updating component"), nil
+		default:
+			return ComponentStatusReady(), nil
 		}
 	}
 
@@ -124,7 +119,7 @@ func (qa *QueueAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, erro
 		return ComponentStatusBlockedBy("tablet nodes"), fmt.Errorf("cannot initialize queue agent without tablet nodes")
 	}
 	for _, tnd := range qa.tabletNodes {
-		if tndStatus := tnd.GetStatus(); !tndStatus.IsRunning() {
+		if tndStatus := servingDependencyStatus(qa.ytsaurus, tnd); !tndStatus.IsRunning() {
 			return tndStatus.Blocker(), nil
 		}
 	}
@@ -152,8 +147,8 @@ func (qa *QueueAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, erro
 		return status, err
 	}
 
-	// FIXME: Refactor this mess. During update flow sync must do only actions for current update phase.
-	if qa.ytsaurus.GetClusterState() == ytv1.ClusterStateUpdating && qa.ytsaurus.GetUpdateState() == ytv1.UpdateStateWaitingForPodsCreation {
+	// Queue-state migration has its own update step after the workload starts.
+	if qa.ytsaurus.IsUpdating() {
 		return ComponentStatusReady(), nil
 	}
 
@@ -161,19 +156,14 @@ func (qa *QueueAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, erro
 		return ComponentStatusReady(), nil
 	}
 
+	if ytClientStatus := qa.ytsaurusClient.GetStatus(); !ytClientStatus.IsRunning() {
+		return ytClientStatus.Blocker(), nil
+	}
 	var ytClient yt.Client
-	if qa.ytsaurus.GetClusterState() != ytv1.ClusterStateUpdating {
-		if ytClientStatus := qa.ytsaurusClient.GetStatus(); !ytClientStatus.IsRunning() {
-			return ytClientStatus.Blocker(), nil
-		}
-
-		if !dry {
-			ytClient = qa.ytsaurusClient.GetYtClient()
-
-			err = qa.createUser(ctx, ytClient)
-			if err != nil {
-				return ComponentStatusWaitingFor("create qa user"), err
-			}
+	if !dry {
+		ytClient = qa.ytsaurusClient.GetYtClient()
+		if err := qa.createUser(ctx, ytClient); err != nil {
+			return ComponentStatusWaitingFor("create qa user"), err
 		}
 	}
 
@@ -330,10 +320,6 @@ func (qa *QueueAgent) prepareInitQAState() {
 	container.EnvFrom = []corev1.EnvFromSource{qa.secret.GetEnvSource()}
 }
 
-func (qa *QueueAgent) needQAStateInit() bool {
-	return len(qa.tabletNodes) > 0
-}
-
 func (qa *QueueAgent) setConditionQAStatePreparedForUpdating(ctx context.Context) {
 	qa.ytsaurus.SetUpdateStatusCondition(ctx, metav1.Condition{
 		Type:    consts.ConditionQAStatePreparedForUpdating,
@@ -354,7 +340,7 @@ func (qa *QueueAgent) setConditionQAStateUpdated(ctx context.Context) {
 
 func (qa *QueueAgent) initQAState(ctx context.Context, dry bool) (ComponentStatus, error) {
 	for _, tnd := range qa.tabletNodes {
-		if tndStatus := tnd.GetStatus(); !tndStatus.IsRunning() {
+		if tndStatus := servingDependencyStatus(qa.ytsaurus, tnd); !tndStatus.IsRunning() {
 			// Wait for tablet nodes to proceed with queue agent state init.
 			return tndStatus.Blocker(), nil
 		}
@@ -366,38 +352,31 @@ func (qa *QueueAgent) initQAState(ctx context.Context, dry bool) (ComponentStatu
 	return qa.initQAStateJob.Sync(ctx, dry)
 }
 
-func (qa *QueueAgent) updateQAState(ctx context.Context, dry bool) (*ComponentStatus, error) {
-	var err error
-	switch qa.ytsaurus.GetUpdateState() {
-	case ytv1.UpdateStateWaitingForQAStateUpdatingPrepare:
-		if !qa.needQAStateInit() {
-			if !dry {
-				qa.setConditionQAStatePreparedForUpdating(ctx)
+func (qa *QueueAgent) updateQAState(ctx context.Context, dry bool, state ytv1.UpdateState) (ComponentStatus, error) {
+	if qa.ytsaurus.IsUpdateStatusConditionTrue(consts.ConditionQAStateUpdated) {
+		return ComponentStatusReady(), nil
+	}
+	needsJob := len(qa.tabletNodes) > 0 && qa.server.getInstanceCount() > 0 && !qa.ytsaurusClient.ShouldSkipCypressOperations()
+	if state == ytv1.UpdateStateWaitingForQAStateUpdatingPrepare {
+		if !dry && !qa.ytsaurus.IsUpdateStatusConditionTrue(consts.ConditionQAStatePreparedForUpdating) {
+			if needsJob {
+				qa.initQAStateJob.Restart()
 			}
-			return ptr.To(SimpleStatus(SyncStatusUpdating)), nil
-		}
-		if !dry {
-			qa.initQAStateJob.Restart()
 			qa.setConditionQAStatePreparedForUpdating(ctx)
 		}
-		return ptr.To(SimpleStatus(SyncStatusUpdating)), nil
-	case ytv1.UpdateStateWaitingForQAStateUpdate:
-		if !qa.needQAStateInit() {
-			if !dry {
-				qa.setConditionQAStateUpdated(ctx)
-			}
-			return ptr.To(SimpleStatus(SyncStatusUpdating)), nil
-		}
-		if !qa.initQAStateJob.IsCompleted() {
-			return nil, nil
-		}
-		if !dry {
-			qa.setConditionQAStateUpdated(ctx)
-		}
-		return ptr.To(SimpleStatus(SyncStatusUpdating)), err
-	default:
-		return nil, nil
+		return ComponentStatusUpdating("Preparing queue agent state migration"), nil
 	}
+
+	if needsJob && !qa.initQAStateJob.IsCompleted() {
+		if masterStatus := qa.master.GetStatus(); !masterStatus.IsRunning() {
+			return masterStatus.Blocker(), nil
+		}
+		return qa.initQAState(ctx, dry)
+	}
+	if !dry {
+		qa.setConditionQAStateUpdated(ctx)
+	}
+	return ComponentStatusUpdating("Recording queue agent state migration completion"), nil
 }
 
 func (qa *QueueAgent) UpdatePreCheck(ctx context.Context) ComponentStatus {

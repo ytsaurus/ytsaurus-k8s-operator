@@ -8,7 +8,9 @@ import (
 
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
 
+	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apiproxy"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/consts"
+	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/testutil"
 )
 
 var _ = Describe("BuildFlowTree", func() {
@@ -21,9 +23,93 @@ var _ = Describe("BuildFlowTree", func() {
 		masterHotUpdate           bool
 	}
 
+	Describe("updates with admitted component groups", func() {
+		qt := ytv1.Component{Type: consts.QueryTrackerType}
+		qa := ytv1.Component{Type: consts.QueueAgentType}
+		serial := []ytv1.UpdateState{
+			ytv1.UpdateStateWaitingForOpArchiveUpdate, ytv1.UpdateStateWaitingForQTStateUpdatingPrepare,
+			ytv1.UpdateStateWaitingForQTStateUpdate, ytv1.UpdateStateWaitingForYqlaUpdate,
+			ytv1.UpdateStateWaitingForQAStateUpdatingPrepare, ytv1.UpdateStateWaitingForQAStateUpdate,
+		}
+		var cm *ComponentManager
+		var update *ytv1.UpdateStatus
+		BeforeEach(func(ctx SpecContext) {
+			resource := testutil.BuildMinimalYtsaurus("test", "test")
+			builder := testutil.YtsaurusBuilder{Ytsaurus: &resource}
+			builder.WithTabletNodes()
+			builder.WithScheduler()
+			builder.WithQueryTracker()
+			builder.WithQueueAgent()
+			builder.WithYqlAgent()
+			update = &resource.Status.UpdateStatus
+			update.UpdatingComponents = []ytv1.Component{qt, qa, {Type: consts.TabletNodeType}, {Type: consts.SchedulerType}, {Type: consts.YqlAgentType}}
+			for _, group := range update.UpdatingComponents {
+				update.GroupProgress = append(update.GroupProgress, ytv1.ComponentUpdateProgress{Component: group, Phase: ytv1.ComponentUpdatePhaseWorkloadStarted})
+			}
+			var err error
+			cm, err = NewComponentManager(ctx, apiproxy.NewYtsaurus(&resource, nil, nil, nil), "cluster.local")
+			Expect(err).NotTo(HaveOccurred())
+			cm.status = ComponentManagerStatus{nowUpdating: update.UpdatingComponents, removeTabletCellsOnUpdate: true}
+		})
+		It("joins ordinary workloads and their outstanding steps after shared tablet recovery", func(ctx SpecContext) {
+			tree := buildFlowTree(cm)
+			for _, step := range serial {
+				Expect(tree.index).NotTo(HaveKey(step))
+			}
+			join := tree.index[ytv1.UpdateStateWaitingForComponentPostUpdates]
+			Expect(join).NotTo(BeNil())
+			Expect(tree.index[ytv1.UpdateStateWaitingForTabletCellsRecovery].next(stepResultMarkHappy)).To(BeIdenticalTo(join))
+			Expect(join.next(stepResultMarkHappy).updateState).To(Equal(ytv1.UpdateStateWaitingForTimbertruckPrepared))
+			progress := cm.ytsaurus.GetGroupProgress(qt)
+			progress.PostUpdateState = ytv1.UpdateStateWaitingForQTStateUpdate
+			Expect(join.checkCondition(ctx, cm.ytsaurus, cm)).To(Equal(stepResultMarkUnsatisfied))
+			progress.PostUpdateState = ytv1.UpdateStateUndefined
+			progress.Phase = ytv1.ComponentUpdatePhaseCreating
+			Expect(join.checkCondition(ctx, cm.ytsaurus, cm)).To(Equal(stepResultMarkUnsatisfied))
+			progress.Phase = ytv1.ComponentUpdatePhaseWorkloadStarted
+			Expect(join.checkCondition(ctx, cm.ytsaurus, cm)).To(Equal(stepResultMarkHappy))
+		})
+		It("drops a removed QueryTracker from the join while the QueueAgent finishes", func(ctx SpecContext) {
+			update.State = ytv1.UpdateStateWaitingForComponentPostUpdates
+			cm.ytsaurus.GetGroupProgress(qt).PostUpdateState = ytv1.UpdateStateWaitingForQTStateUpdate
+			queue := cm.ytsaurus.GetGroupProgress(qa)
+			queue.PostUpdateState = ytv1.UpdateStateWaitingForQAStateUpdate
+			cm.ytsaurus.GetResource().Spec.QueryTrackers = nil
+			next, err := NewComponentManager(ctx, cm.ytsaurus, "cluster.local")
+			Expect(err).NotTo(HaveOccurred())
+			next.status = cm.status
+			join := buildFlowTree(next).index[update.State]
+			Expect(join.checkCondition(ctx, next.ytsaurus, next)).To(Equal(stepResultMarkUnsatisfied))
+			queue.PostUpdateState = ytv1.UpdateStateUndefined
+			Expect(join.checkCondition(ctx, next.ytsaurus, next)).To(Equal(stepResultMarkHappy))
+		})
+		It("resumes a serial migration already persisted by an earlier operator", func() {
+			update.State = ytv1.UpdateStateWaitingForQTStateUpdate
+			tree := buildFlowTree(cm)
+			Expect(tree.index).NotTo(HaveKey(ytv1.UpdateStateWaitingForComponentPostUpdates))
+			Expect(tree.index[update.State]).NotTo(BeNil())
+			Expect(tree.index[update.State].next(stepResultMarkHappy).updateState).To(Equal(ytv1.UpdateStateWaitingForYqlaUpdate))
+		})
+		It("keeps the ordered post-update steps for a coordinated master update", func() {
+			master := ytv1.Component{Type: consts.MasterType}
+			update.UpdatingComponents = append(update.UpdatingComponents, master)
+			update.GroupProgress = append(update.GroupProgress, ytv1.ComponentUpdateProgress{Component: master})
+			cm.status.nowUpdating = update.UpdatingComponents
+			tree := buildFlowTree(cm)
+			Expect(tree.index).NotTo(HaveKey(ytv1.UpdateStateWaitingForComponentPostUpdates))
+			current := tree.index[ytv1.UpdateStateWaitingForTabletCellsRecovery]
+			for _, state := range serial {
+				current = current.next(stepResultMarkHappy)
+				Expect(current.updateState).To(Equal(state))
+			}
+			Expect(current.next(stepResultMarkHappy).updateState).To(Equal(ytv1.UpdateStateWaitingForSafeModeDisabled))
+		})
+	})
+
 	DescribeTable("should build correct flow tree",
 		func(tc testCase) {
 			componentManager := ComponentManager{
+				ytsaurus: apiproxy.NewYtsaurus(&ytv1.Ytsaurus{}, nil, nil, nil),
 				status: ComponentManagerStatus{
 					nowUpdating:               tc.updatingComponents,
 					removeTabletCellsOnUpdate: tc.removeTabletCellsOnUpdate,
@@ -242,37 +328,22 @@ var _ = Describe("BuildFlowTree", func() {
 	)
 })
 
-var _ = Describe("ShouldRemoveTabletCellsOnUpdate", func() {
-	type testCase struct {
-		updatePlan         []ytv1.ComponentUpdateSelector
-		updatingComponents []ytv1.Component
-		expected           bool
-	}
+var _ = Describe("HasNonOnDeleteGroup", func() {
+	onDelete := &ytv1.ComponentUpdateStrategy{OnDelete: &ytv1.ComponentOnDeleteUpdateMode{}}
+	hot := ytv1.ComponentUpdateProgress{Component: ytv1.Component{Type: consts.TabletNodeType, Name: "hot"}, Strategy: onDelete}
+	bulk := ytv1.ComponentUpdateProgress{Component: ytv1.Component{Type: consts.TabletNodeType, Name: "bulk"}, Strategy: &ytv1.ComponentUpdateStrategy{}}
+	legacy := ytv1.ComponentUpdateProgress{Component: ytv1.Component{Type: consts.TabletNodeType}}
+	master := ytv1.ComponentUpdateProgress{Component: ytv1.Component{Type: consts.MasterType}}
 
-	DescribeTable("should derive tablet cell removal mode from tablet node update strategy",
-		func(tc testCase) {
-			Expect(shouldRemoveTabletCellsOnUpdate(tc.updatePlan, tc.updatingComponents)).To(Equal(tc.expected))
+	DescribeTable("derives coordinated safety steps from the admitted groups of the requested type",
+		func(groups []ytv1.ComponentUpdateProgress, typ consts.ComponentType, expected bool) {
+			Expect(hasNonOnDeleteGroup(groups, typ)).To(Equal(expected))
 		},
-		Entry("defaults to removing tablet cells", testCase{
-			expected: false,
-		}),
-		Entry("keeps removing tablet cells for bulk tablet updates", testCase{
-			updatePlan: []ytv1.ComponentUpdateSelector{{
-				Component: ytv1.Component{Type: consts.TabletNodeType},
-			}},
-			updatingComponents: []ytv1.Component{{Type: consts.TabletNodeType}},
-			expected:           true,
-		}),
-		Entry("skips removing tablet cells for onDelete tablet updates", testCase{
-			updatePlan: []ytv1.ComponentUpdateSelector{{
-				Component: ytv1.Component{Type: consts.TabletNodeType},
-				Strategy: &ytv1.ComponentUpdateStrategy{
-					OnDelete: &ytv1.ComponentOnDeleteUpdateMode{},
-				},
-			}},
-			updatingComponents: []ytv1.Component{{Type: consts.TabletNodeType}},
-			expected:           false,
-		}),
+		Entry("no admitted groups", []ytv1.ComponentUpdateProgress{}, consts.TabletNodeType, false),
+		Entry("omitted strategy uses bulk", []ytv1.ComponentUpdateProgress{legacy}, consts.TabletNodeType, true),
+		Entry("OnDelete tablets with a bulk master", []ytv1.ComponentUpdateProgress{hot, master}, consts.TabletNodeType, false),
+		Entry("mixed tablet strategies", []ytv1.ComponentUpdateProgress{hot, bulk}, consts.TabletNodeType, true),
+		Entry("bulk master with OnDelete tablets", []ytv1.ComponentUpdateProgress{hot, master}, consts.MasterType, true),
 	)
 })
 

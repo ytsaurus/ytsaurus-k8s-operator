@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,11 +45,12 @@ type YtsaurusClient struct {
 
 	cfgen     *ytconfig.Generator
 	master    *Master
-	httpProxy Component
+	httpProxy *HttpProxy
 
-	getAllComponents func() []Component
-	configOverrides  *resources.ConfigMap
-	cypressPatch     *resources.ConfigMap
+	getAllComponents     func() []Component
+	configOverrides      *resources.ConfigMap
+	cypressPatch         *resources.ConfigMap
+	patchMatchesSnapshot *bool
 
 	initUserJob *InitJob
 
@@ -60,7 +62,7 @@ func NewYtsaurusClient(
 	cfgen *ytconfig.Generator,
 	ytsaurus *apiproxy.Ytsaurus,
 	master *Master,
-	httpProxy Component,
+	httpProxy *HttpProxy,
 	getAllComponents func() []Component,
 ) *YtsaurusClient {
 	l := cfgen.GetComponentLabeller(consts.YtsaurusClientType, "")
@@ -103,6 +105,7 @@ func NewYtsaurusClient(
 }
 
 func (yc *YtsaurusClient) Fetch(ctx context.Context) error {
+	yc.patchMatchesSnapshot = nil
 	return resources.Fetch(ctx,
 		yc.secret,
 		yc.initUserJob,
@@ -135,6 +138,9 @@ func (yc *YtsaurusClient) ShouldSkipCypressOperations() bool {
 
 //nolint:cyclop //shush
 func (yc *YtsaurusClient) handleUpdatingState(ctx context.Context, dry bool) (ComponentStatus, error) {
+	if yc.ytsaurus.GetUpdateState() == ytv1.UpdateStateWaitingForComponentPostUpdates {
+		return yc.syncPostUpdateCypressPatch(ctx, dry)
+	}
 	if dry {
 		switch yc.ytsaurus.GetUpdateState() {
 		case ytv1.UpdateStatePossibilityCheck:
@@ -326,6 +332,9 @@ func (yc *YtsaurusClient) handleUpdatingState(ctx context.Context, dry bool) (Co
 			if err := yc.SyncCypressPatch(ctx); err != nil {
 				return SimpleStatus(SyncStatusUpdating), err
 			}
+			if !yc.ShouldSkipCypressOperations() && !yc.ytsaurus.IsStatusConditionTrue(consts.ConditionCypressPatchApplied) {
+				return SimpleStatus(SyncStatusUpdating), nil
+			}
 			yc.ytsaurus.SetUpdateStatusCondition(ctx, metav1.Condition{
 				Type:    consts.ConditionCypressPatchApplied,
 				Status:  metav1.ConditionTrue,
@@ -342,8 +351,8 @@ func (yc *YtsaurusClient) handleUpdatingState(ctx context.Context, dry bool) (Co
 func (yc *YtsaurusClient) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
 	logger := log.FromContext(ctx)
-	if hpStatus := yc.httpProxy.GetStatus(); !hpStatus.IsRunning() {
-		return hpStatus.Blocker(), nil
+	if status := yc.httpProxy.clientDependencyStatus(); !status.IsReady() {
+		return status, nil
 	}
 
 	switch yc.ytsaurus.GetClusterMaintenance().Shutdown {
@@ -420,6 +429,70 @@ func (yc *YtsaurusClient) Sync(ctx context.Context, dry bool) (ComponentStatus, 
 	}
 
 	return ComponentStatusReady(), nil
+}
+
+// PostUpdateDependencies checks the cluster resources used by a group's job.
+func (yc *YtsaurusClient) PostUpdateDependencies(ctx context.Context, owner consts.ComponentType) ComponentStatus {
+	if yc.ShouldSkipCypressOperations() {
+		return ComponentStatusReady()
+	}
+	if !yc.CypressPatchCurrent(ctx) {
+		return ComponentStatusBlockedBy("the updated Cypress patch")
+	}
+	// YQL configures users and ACLs through the native driver. The other
+	// jobs migrate dynamic tables through the default HTTP proxy.
+	switch owner {
+	case consts.SchedulerType, consts.QueryTrackerType, consts.QueueAgentType:
+		if yc.ytsaurus.IsUpdateStatusConditionTrue(consts.ConditionTabletCellsRemoved) &&
+			!yc.ytsaurus.IsUpdateStatusConditionTrue(consts.ConditionTabletCellsRecovered) {
+			return ComponentStatusBlockedBy("tablet cell recovery")
+		}
+		return yc.httpProxy.clientDependencyStatus()
+	}
+	return ComponentStatusReady()
+}
+
+// Overrides can change after the shared Cypress step while a local job is still pending.
+func (yc *YtsaurusClient) syncPostUpdateCypressPatch(ctx context.Context, dry bool) (ComponentStatus, error) {
+	if !yc.ytsaurus.UsesGroupPostUpdates() || yc.ShouldSkipCypressOperations() {
+		return ComponentStatusReady(), nil
+	}
+	groups := yc.ytsaurus.GetResource().Status.UpdateStatus.GroupProgress
+	pending := slices.ContainsFunc(groups, func(group ytv1.ComponentUpdateProgress) bool {
+		return group.PostUpdateState != ytv1.UpdateStateUndefined
+	})
+	if !pending || yc.CypressPatchCurrent(ctx) {
+		return ComponentStatusReady(), nil
+	}
+	status := ComponentStatusUpdating("Applying changed Cypress patch for component post-update")
+	if dry {
+		return status, nil
+	}
+	if yc.ytsaurus.IsStatusConditionTrue(consts.ConditionCypressPatchApplied) {
+		// SyncCypressPatch writes the ConfigMap before applying it to YT. Persist
+		// the invalidation first so a restart cannot bless an unapplied patch.
+		yc.ytsaurus.SetStatusCondition(metav1.Condition{
+			Type:    consts.ConditionCypressPatchApplied,
+			Status:  metav1.ConditionFalse,
+			Reason:  "PatchChanged",
+			Message: "Waiting to apply the changed Cypress patch",
+		})
+		return status, nil
+	}
+	return status, yc.SyncCypressPatch(ctx)
+}
+
+// CypressPatchCurrent compares the effective patch for the admitted batch with
+// the one already applied. Other pending batches may have different patches.
+func (yc *YtsaurusClient) CypressPatchCurrent(ctx context.Context) bool {
+	if !yc.cypressPatch.Exists() || !yc.ytsaurus.IsStatusConditionTrue(consts.ConditionCypressPatchApplied) {
+		return false
+	}
+	if yc.patchMatchesSnapshot == nil {
+		desired, _, err := yc.BuildCypressPatch(ctx)
+		yc.patchMatchesSnapshot = ptr.To(err == nil && desired.Data[consts.CypressPatchFileName] == yc.cypressPatch.OldObject().Data[consts.CypressPatchFileName])
+	}
+	return *yc.patchMatchesSnapshot
 }
 
 func (yc *YtsaurusClient) NeedSyncCypressPatch() ComponentStatus {
@@ -704,6 +777,7 @@ func (yc *YtsaurusClient) BuildCypressPatch(ctx context.Context) (*corev1.Config
 }
 
 func (yc *YtsaurusClient) SyncCypressPatch(ctx context.Context) error {
+	yc.patchMatchesSnapshot = nil
 	logger := log.FromContext(ctx)
 	cp, patch, err := yc.BuildCypressPatch(ctx)
 	if err != nil {

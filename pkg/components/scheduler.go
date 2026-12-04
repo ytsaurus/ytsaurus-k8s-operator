@@ -116,12 +116,18 @@ func (s *Scheduler) Sync(ctx context.Context, dry bool) (ComponentStatus, error)
 		if !IsUpdatingComponent(s.ytsaurus, s) {
 			return ComponentStatusReadyAfter("Not updating component"), nil
 		}
-		switch updateState := s.ytsaurus.GetUpdateState(); updateState {
+		switch updateState := s.getWorkloadUpdateState(); updateState {
 		case ytv1.UpdateStateWaitingForPodsRemoval, ytv1.UpdateStateWaitingForPodsCreation:
 			if status, err := dispatchComponentUpdate(ctx, s.ytsaurus, s, &s.component, s.server, dry); status != nil {
 				return *status, err
 			}
 		case ytv1.UpdateStateWaitingForOpArchiveUpdate:
+			if s.ytsaurus.IsUpdateStatusConditionTrue(s.ytsaurus.GetUpdateStateCompleteCondition(updateState)) {
+				return ComponentStatusReady(), nil
+			}
+			if status := s.tabletsForOpArchive(); !status.IsReady() {
+				return status, nil
+			}
 			return s.initOpArchiveJob.RunUpdateScript(ctx, dry, s.ytsaurus, updateState, consts.OperationsArchiveUpdateScriptName, nil)
 		default:
 			return ComponentStatusReady(), nil
@@ -173,14 +179,19 @@ func (s *Scheduler) initOpArchive(ctx context.Context, dry bool) (ComponentStatu
 		return status, err
 	}
 
+	if status := s.tabletsForOpArchive(); !status.IsReady() {
+		return status, nil
+	}
+	return s.initOpArchiveJob.RunScript(ctx, dry, "InitOperationsArchive", consts.OperationsArchiveInitializationScriptName, nil)
+}
+
+func (s *Scheduler) tabletsForOpArchive() ComponentStatus {
 	for _, tnd := range s.tabletNodes {
-		if tndStatus := tnd.GetStatus(); !tndStatus.IsRunning() {
-			// Wait for tablet nodes to proceed with operations archive init.
-			return tndStatus.Blocker(), nil
+		if status := servingDependencyStatus(s.ytsaurus, tnd); !status.IsRunning() {
+			return status.Blocker()
 		}
 	}
-
-	return s.initOpArchiveJob.RunScript(ctx, dry, "InitOperationsArchive", consts.OperationsArchiveInitializationScriptName, nil)
+	return ComponentStatusReady()
 }
 
 func (s *Scheduler) createInitUserScript() string {
