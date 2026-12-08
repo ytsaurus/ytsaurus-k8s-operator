@@ -61,7 +61,7 @@ func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc inte
 	instanceSpec.Locations = slices.Clone(spec.Locations)
 	for _, location := range []ytv1.LocationSpec{
 		{LocationType: ytv1.LocationTypeYqlAgentRuntime, Path: ytconfig.GetYQLAgentRuntimePath(spec)},
-		{LocationType: ytv1.LocationTypeYqlAgentFileCache, Path: ytconfig.GetYQLAgentFileStoragePath(spec)},
+		{LocationType: ytv1.LocationTypeYqlAgentFileStorage, Path: ytconfig.GetYQLAgentFileStoragePath(spec)},
 	} {
 		if apihelpers.FindFirstLocation(instanceSpec.Locations, location.LocationType) == nil {
 			instanceSpec.Locations = append(instanceSpec.Locations, location)

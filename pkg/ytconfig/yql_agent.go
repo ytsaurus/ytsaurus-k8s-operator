@@ -23,7 +23,7 @@ var (
 const (
 	YQLAgentRunDir         = "/var/run/yql-agent"
 	YQLTokenServiceSocket  = YQLAgentRunDir + "/token-service.sock"
-	YQLAgentFileStorageDir = "/var/cache/yql-agent"
+	YQLAgentFileStorageDir = "/var/cache/yql-agent-file-storage"
 
 	YQLAgentLibiconvPath = "/usr/lib/yql/libiconv.so"
 	YQLAgentLibidnPath   = "/usr/lib/yql/liblibidn-dynamic.so"
@@ -37,7 +37,7 @@ func GetYQLAgentRuntimePath(spec *ytv1.YQLAgentSpec) string {
 }
 
 func GetYQLAgentFileStoragePath(spec *ytv1.YQLAgentSpec) string {
-	if location := apihelpers.FindFirstLocation(spec.Locations, ytv1.LocationTypeYqlAgentFileCache); location != nil {
+	if location := apihelpers.FindFirstLocation(spec.Locations, ytv1.LocationTypeYqlAgentFileStorage); location != nil {
 		return location.Path
 	}
 	return YQLAgentFileStorageDir
@@ -483,6 +483,13 @@ func getYQLAgentLogging(spec *ytv1.YQLAgentSpec) Logging {
 }
 
 func getYQLAgentServerCarcass(spec *ytv1.YQLAgentSpec) (YQLAgentServer, error) {
+	fileStoragePath := GetYQLAgentFileStoragePath(spec)
+	if spec.UseQtworker {
+		// Use a separate file storage root to prevent the GetUsedClusters
+		// native plugin from blocking the qtworker forker process.
+		fileStoragePath = path.Join(fileStoragePath, "plugin")
+	}
+
 	c := YQLAgentServer{
 		CommonServer: CommonServer{
 			BasicServer: BasicServer{
@@ -498,7 +505,7 @@ func getYQLAgentServerCarcass(spec *ytv1.YQLAgentSpec) (YQLAgentServer, error) {
 				MRJobUDFsDir: "/usr/lib/yql",
 			},
 			FileStorageConfig: map[string]any{
-				"path": GetYQLAgentFileStoragePath(spec),
+				"path": fileStoragePath,
 			},
 			YqlPluginSharedLibrary: "/usr/lib/yql/libyqlplugin.so",
 			AdditionalSystemLibs: []AdditionalSystemLib{
