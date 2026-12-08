@@ -52,7 +52,7 @@ func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc inte
 		if spec.Image != nil {
 			image = *spec.Image
 		}
-		for _, role := range qtworkerRoles {
+		for _, role := range qtworkerRoles() {
 			opts = append(opts, WithSidecarImage("qtworker-"+role, image))
 		}
 	}
@@ -226,6 +226,54 @@ func (yqla *YqlAgent) createUpdateScript() ([]string, error) {
 	)()
 }
 
+func (yqla *YqlAgent) configurePodSpec(podSpec *corev1.PodSpec) error {
+	container := &podSpec.Containers[0]
+
+	podSpec.Volumes = append(podSpec.Volumes, yqla.secret.GetTokenVolume(consts.YQLAgentTokenVolumeName))
+	container.VolumeMounts = append(container.VolumeMounts, yqla.secret.GetTokenVolumeMount(consts.YQLAgentTokenVolumeName))
+
+	if yqla.execSecret != nil {
+		podSpec.Volumes = append(podSpec.Volumes, yqla.execSecret.GetTokenVolume(consts.YQLExecTokenVolumeName))
+		container.VolumeMounts = append(container.VolumeMounts, yqla.execSecret.GetTokenVolumeMount(consts.YQLExecTokenVolumeName))
+	}
+
+	forceIPv4 := "0"
+	forceIPv6 := "0"
+	if yqla.ytsaurus.GetResource().Spec.UseIPv6 && !yqla.ytsaurus.GetResource().Spec.UseIPv4 {
+		forceIPv6 = "1"
+	} else if !yqla.ytsaurus.GetResource().Spec.UseIPv6 && yqla.ytsaurus.GetResource().Spec.UseIPv4 {
+		forceIPv4 = "1"
+	}
+	container.Env = append(container.Env,
+		corev1.EnvVar{Name: "YT_FORCE_IPV4", Value: forceIPv4},
+		corev1.EnvVar{Name: "YT_FORCE_IPV6", Value: forceIPv6},
+	)
+
+	spec := yqla.ytsaurus.GetResource().Spec.YQLAgents
+	for _, mount := range []struct {
+		directory  string
+		volumeName string
+	}{
+		{ytconfig.GetYQLAgentRuntimePath(spec), "yql-agent-runtime"},
+		{ytconfig.GetYQLAgentFileStoragePath(spec), "yql-agent-file-storage"},
+		{ytconfig.ChooseYQLAgentLoggingPath(spec), "yql-agent-logs"},
+	} {
+		if err := k8sutil.EnsureDirectoryMount(podSpec, container, mount.directory, mount.volumeName); err != nil {
+			return err
+		}
+	}
+	for i := range podSpec.InitContainers {
+		if podSpec.InitContainers[i].Name == consts.PrepareLocationsContainerName {
+			podSpec.InitContainers[i].VolumeMounts = slices.Clone(container.VolumeMounts)
+		}
+	}
+
+	if yqla.qtworker != nil {
+		yqla.qtworker.configurePodSpec(podSpec)
+	}
+	return nil
+}
+
 func (yqla *YqlAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
 
@@ -282,50 +330,10 @@ func (yqla *YqlAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, erro
 		if !dry {
 			ss := yqla.server.buildStatefulSet()
 
-			podSpec := &ss.Spec.Template.Spec
-			container := &podSpec.Containers[0]
-
-			podSpec.Volumes = append(podSpec.Volumes, yqla.secret.GetTokenVolume(consts.YQLAgentTokenVolumeName))
-			container.VolumeMounts = append(container.VolumeMounts, yqla.secret.GetTokenVolumeMount(consts.YQLAgentTokenVolumeName))
-
-			if yqla.execSecret != nil {
-				podSpec.Volumes = append(podSpec.Volumes, yqla.execSecret.GetTokenVolume(consts.YQLExecTokenVolumeName))
-				container.VolumeMounts = append(container.VolumeMounts, yqla.execSecret.GetTokenVolumeMount(consts.YQLExecTokenVolumeName))
+			if err := yqla.configurePodSpec(&ss.Spec.Template.Spec); err != nil {
+				return ComponentStatusBlocked("Cannot configure YQL agent volumes: %v", err), err
 			}
-
-			forceIPv4 := "0"
-			forceIPv6 := "0"
-			if yqla.ytsaurus.GetResource().Spec.UseIPv6 && !yqla.ytsaurus.GetResource().Spec.UseIPv4 {
-				forceIPv6 = "1"
-			} else if !yqla.ytsaurus.GetResource().Spec.UseIPv6 && yqla.ytsaurus.GetResource().Spec.UseIPv4 {
-				forceIPv4 = "1"
-			}
-			container.Env = append(container.Env,
-				corev1.EnvVar{Name: "YT_FORCE_IPV4", Value: forceIPv4},
-				corev1.EnvVar{Name: "YT_FORCE_IPV6", Value: forceIPv6},
-			)
-
-			spec := yqla.ytsaurus.GetResource().Spec.YQLAgents
-			for _, mount := range []struct {
-				directory  string
-				volumeName string
-			}{
-				{ytconfig.GetYQLAgentRuntimePath(spec), "yql-agent-runtime"},
-				{ytconfig.GetYQLAgentFileStoragePath(spec), "yql-agent-file-storage"},
-				{ytconfig.ChooseYQLAgentLoggingPath(spec), "yql-agent-logs"},
-			} {
-				if err := k8sutil.EnsureDirectoryMount(podSpec, container, mount.directory, mount.volumeName); err != nil {
-					return ComponentStatusBlocked("Cannot configure YQL agent volumes: %v", err), err
-				}
-			}
-			for i := range podSpec.InitContainers {
-				if podSpec.InitContainers[i].Name == consts.PrepareLocationsContainerName {
-					podSpec.InitContainers[i].VolumeMounts = slices.Clone(container.VolumeMounts)
-				}
-			}
-
 			if yqla.qtworker != nil {
-				yqla.qtworker.configurePodSpec(podSpec)
 				if err := yqla.qtworker.annotateResources(&ss.Spec.Template); err != nil {
 					return ComponentStatusWaitingFor("qtworker resources hash"), err
 				}
