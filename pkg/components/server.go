@@ -390,15 +390,10 @@ func (s *serverImpl) podsImageCorrespondsToSpec() bool {
 			if container.Image != s.image {
 				return false
 			}
-		case consts.HydraPersistenceUploaderContainerName:
+		case consts.HydraPersistenceUploaderContainerName, consts.TimbertruckContainerName,
+			consts.QtworkerMasterContainerName, consts.QtworkerCoreContainerName, consts.QtworkerForkerContainerName:
 			found++
-			requiredImage, ok := s.sidecarImages[consts.HydraPersistenceUploaderContainerName]
-			if !ok || requiredImage != container.Image {
-				return false
-			}
-		case consts.TimbertruckContainerName:
-			found++
-			requiredImage, ok := s.sidecarImages[consts.TimbertruckContainerName]
+			requiredImage, ok := s.sidecarImages[container.Name]
 			if !ok || requiredImage != container.Image {
 				return false
 			}
@@ -586,7 +581,11 @@ func (s *serverImpl) rebuildStatefulSet() *appsv1.StatefulSet {
 	}
 	filename := s.configs.generators[0].FileName
 
-	configPostprocessingCommand := getConfigPostprocessingCommand(consts.PostprocessConfigScriptName, path.Join(consts.ConfigTemplateMountPoint, filename))
+	configTemplatePaths := make([]string, 0, len(s.configs.generators))
+	for _, generator := range s.configs.generators {
+		configTemplatePaths = append(configTemplatePaths, path.Join(consts.ConfigTemplateMountPoint, generator.FileName))
+	}
+	configPostprocessingCommand := getConfigPostprocessingCommand(consts.PostprocessConfigScriptName, configTemplatePaths...)
 
 	postprocessVolumeMounts := volumeMounts
 	if s.timbertruckDelivery != nil {

@@ -188,44 +188,47 @@ func getLocationInitCommand(locations []ytv1.LocationSpec) string {
 	return command.String()
 }
 
-func getConfigPostprocessingCommand(postprocessScriptName, configTemplatePath string) string {
+func getConfigPostprocessingCommand(postprocessScriptName string, configTemplatePaths ...string) string {
 	var command strings.Builder
-
-	configFileName := path.Base(configTemplatePath)
-	fmt.Fprintf(&command, "echo 'Postprocess config %v';", configFileName)
 
 	// Store postprocessing as a script on filesystem to ease up manual
 	// config re-initialization without pod recreation. This will be useful
 	// when operator starts restarting processes without container recreation.
 
-	configPath := path.Join(consts.ConfigMountPoint, configFileName)
 	postprocessScriptPath := path.Join(consts.ConfigMountPoint, postprocessScriptName)
 
 	var postprocessScript strings.Builder
 
-	substituteEnvCommand := func(envVar string) {
+	substituteEnvCommand := func(configPath, envVar string) {
 		// Replace placeholder {envVar} with the actual value of environment variable envVar.
 		fmt.Fprintf(&postprocessScript, "sed -i -s \"s/{%v}/${%v}/g\" %v; ", envVar, envVar, configPath)
 	}
 
-	substitutePlaceholderWithCommand := func(placeholder string, command string) {
+	substitutePlaceholderWithCommand := func(configPath, placeholder string, command string) {
 		// Replace placeholder {placeholder} with the output of the given command.
 		fmt.Fprintf(&postprocessScript, "sed -i -s \"s/{%v}/$(%v)/g\" %v; ", placeholder, command, configPath)
 	}
 
-	fmt.Fprintf(&postprocessScript, "cp %v %v; ", configTemplatePath, configPath)
+	for _, configTemplatePath := range configTemplatePaths {
+		configFileName := path.Base(configTemplatePath)
+		configPath := path.Join(consts.ConfigMountPoint, configFileName)
+		fmt.Fprintf(&command, "echo 'Postprocess config %v';", configFileName)
+		fmt.Fprintf(&postprocessScript, "cp %v %v; ", configTemplatePath, configPath)
 
-	for _, envVar := range getDefaultEnv() {
-		substituteEnvCommand(envVar.Name)
+		for _, envVar := range getDefaultEnv() {
+			substituteEnvCommand(configPath, envVar.Name)
+		}
+
+		substitutePlaceholderWithCommand(configPath, "POD_FQDN", "hostname -f")
+		substitutePlaceholderWithCommand(configPath, "POD_SHORT_HOSTNAME", "hostname -s")
 	}
-
-	substitutePlaceholderWithCommand("POD_FQDN", "hostname -f")
-	substitutePlaceholderWithCommand("POD_SHORT_HOSTNAME", "hostname -s")
 
 	fmt.Fprintf(&command, "echo '%v' > %v; ", postprocessScript.String(), postprocessScriptPath)
 	fmt.Fprintf(&command, "chmod +x '%v'; ", postprocessScriptPath)
 	fmt.Fprintf(&command, "source %v; ", postprocessScriptPath)
-	fmt.Fprintf(&command, "cat %v; ", configPath)
+	for _, configTemplatePath := range configTemplatePaths {
+		fmt.Fprintf(&command, "cat %v; ", path.Join(consts.ConfigMountPoint, path.Base(configTemplatePath)))
+	}
 
 	return command.String()
 }

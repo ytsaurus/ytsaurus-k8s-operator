@@ -2881,6 +2881,13 @@ func (in *VolumeSource) DeepCopy() *VolumeSource {
 func (in *YQLAgentSpec) DeepCopyInto(out *YQLAgentSpec) {
 	*out = *in
 	in.InstanceSpec.DeepCopyInto(&out.InstanceSpec)
+	if in.QtworkerResources != nil {
+		in, out := &in.QtworkerResources, &out.QtworkerResources
+		*out = make(map[string]corev1.ResourceRequirements, len(*in))
+		for key, val := range *in {
+			(*out)[key] = *val.DeepCopy()
+		}
+	}
 	if in.DQEngine != nil {
 		in, out := &in.DQEngine, &out.DQEngine
 		*out = new(YQLDQEngineSpec)
