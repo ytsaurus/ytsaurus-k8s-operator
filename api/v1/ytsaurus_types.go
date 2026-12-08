@@ -187,17 +187,17 @@ type FileObjectReference struct {
 type LocationType string
 
 const (
-	LocationTypeChunkStore        LocationType = "ChunkStore"
-	LocationTypeChunkCache        LocationType = "ChunkCache"
-	LocationTypeSlots             LocationType = "Slots"
-	LocationTypeLogs              LocationType = "Logs"
-	LocationTypeMasterChangelogs  LocationType = "MasterChangelogs"
-	LocationTypeMasterSnapshots   LocationType = "MasterSnapshots"
-	LocationTypeImageCache        LocationType = "ImageCache"
-	LocationTypeJobProxyLogs      LocationType = "JobProxyLogs"
-	LocationTypeInitJobLogs       LocationType = "InitJobLogs"
-	LocationTypeYqlAgentRuntime   LocationType = "YqlAgentRuntime"
-	LocationTypeYqlAgentFileCache LocationType = "YqlAgentFileCache"
+	LocationTypeChunkStore          LocationType = "ChunkStore"
+	LocationTypeChunkCache          LocationType = "ChunkCache"
+	LocationTypeSlots               LocationType = "Slots"
+	LocationTypeLogs                LocationType = "Logs"
+	LocationTypeMasterChangelogs    LocationType = "MasterChangelogs"
+	LocationTypeMasterSnapshots     LocationType = "MasterSnapshots"
+	LocationTypeImageCache          LocationType = "ImageCache"
+	LocationTypeJobProxyLogs        LocationType = "JobProxyLogs"
+	LocationTypeInitJobLogs         LocationType = "InitJobLogs"
+	LocationTypeYqlAgentRuntime     LocationType = "YqlAgentRuntime"
+	LocationTypeYqlAgentFileStorage LocationType = "YqlAgentFileStorage"
 )
 
 type LocationSpec struct {

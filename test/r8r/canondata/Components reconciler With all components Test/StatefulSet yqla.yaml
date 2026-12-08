@@ -119,7 +119,7 @@ spec:
           readOnly: true
         - mountPath: /var/run/yql-agent
           name: yql-agent-runtime
-        - mountPath: /var/cache/yql-agent
+        - mountPath: /var/cache/yql-agent-file-storage
           name: yql-agent-file-storage
       dnsConfig:
         options:
@@ -134,7 +134,7 @@ spec:
         - bash
         - -xc
         - 'echo ''Init locations''; mkdir -p /yt/yql-agent-logs; mkdir -p /yt/yql-agent-logs;
-          mkdir -p /var/run/yql-agent; mkdir -p /var/cache/yql-agent; '
+          mkdir -p /var/run/yql-agent; mkdir -p /var/cache/yql-agent-file-storage; '
         env:
         - name: K8S_POD_NAME
           valueFrom:
@@ -191,7 +191,7 @@ spec:
           readOnly: true
         - mountPath: /var/run/yql-agent
           name: yql-agent-runtime
-        - mountPath: /var/cache/yql-agent
+        - mountPath: /var/cache/yql-agent-file-storage
           name: yql-agent-file-storage
       - command:
         - bash

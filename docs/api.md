@@ -1422,7 +1422,7 @@ _Appears in:_
 | `JobProxyLogs` |  |
 | `InitJobLogs` |  |
 | `YqlAgentRuntime` |  |
-| `YqlAgentFileCache` |  |
+| `YqlAgentFileStorage` |  |
 
 
 #### LogCompression
