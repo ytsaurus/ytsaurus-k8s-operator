@@ -199,6 +199,10 @@ func (g *Generator) GetQtworkerGatewaysConfig(spec *ytv1.YQLAgentSpec) *YQLGatew
 			GatewayThreads: 0,
 			YTLogLevel:     "YL_INFO",
 			MRJobBin:       "/usr/bin/mrjob",
+			MRJobSystemLibsWithMD5: []FileWithMD5{
+				{File: YQLAgentLibiconvPath},
+				{File: YQLAgentLibidnPath},
+			},
 			YTDebugLogFile: path.Join(ChooseYQLAgentLoggingPath(spec), "qtworker-yt-debug.log"),
 			YTDebugLogSize: 1048576,
 			ClusterMapping: []YTClusterMapping{
