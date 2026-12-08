@@ -12,14 +12,16 @@ import (
 
 const qtworkerResourcesHashAnnotation = "ytsaurus.tech/qtworker-resources-hash"
 
-var qtworkerRoles = []string{"master", "core", "forker"}
-
 type Qtworker struct {
 	spec *ytv1.YQLAgentSpec
 }
 
 func newQtworker(spec *ytv1.YQLAgentSpec) *Qtworker {
 	return &Qtworker{spec: spec}
+}
+
+func qtworkerRoles() []string {
+	return []string{"master", "core", "forker"}
 }
 
 func qtworkerConfigGenerators(cfgen *ytconfig.Generator, spec *ytv1.YQLAgentSpec) []ConfigGenerator {
@@ -53,7 +55,7 @@ func (worker *Qtworker) needUpdate(server server) ComponentStatus {
 func (worker *Qtworker) configurePodSpec(podSpec *corev1.PodSpec) {
 	spec := worker.spec
 	agent := &podSpec.Containers[0]
-	for _, role := range qtworkerRoles {
+	for _, role := range qtworkerRoles() {
 		container := corev1.Container{
 			Name: "qtworker-" + role, Image: agent.Image,
 			Command: []string{"/usr/bin/qtworker"},

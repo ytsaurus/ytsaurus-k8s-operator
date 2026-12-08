@@ -219,23 +219,25 @@ func (h *ConfigMapBuilder) getConfig(descriptor ConfigGenerator) ([]byte, error)
 			{fmt.Sprintf("%s--%s%s", name, consts.ConfigOverridesFooterPrefix, descriptor.FileName), ConfigFormatFooter},
 		}
 		for _, override := range overrides {
-			if value, ok := h.overridesMap.Data[override.Name]; ok {
-				var configWithOverrides []byte
-				if descriptor.Format == ConfigFormatText || descriptor.Format == ConfigFormatProtoText {
-					configWithOverrides = overrideTextConfigs(serializedConfig, []byte(value), override.Format)
-				} else {
-					configWithOverrides, err = overrideYsonConfigs(serializedConfig, []byte(value), override.Format)
-				}
-				if err != nil {
-					h.apiProxy.RecordWarning("Failure", fmt.Sprintf("Cannot apply configmap/%s %q override %q: %s",
-						name, descriptor.FileName, override.Name, err))
-					return nil, fmt.Errorf("failed to apply configmap/%s %q override %q: %w",
-						name, descriptor.FileName, override.Name, err)
-				}
-				h.apiProxy.RecordNormal("Override", fmt.Sprintf("Applied configmap/%s %q override %q",
-					name, descriptor.FileName, override.Name))
-				serializedConfig = configWithOverrides
+			value, ok := h.overridesMap.Data[override.Name]
+			if !ok {
+				continue
 			}
+			var configWithOverrides []byte
+			if descriptor.Format == ConfigFormatText || descriptor.Format == ConfigFormatProtoText {
+				configWithOverrides = overrideTextConfigs(serializedConfig, []byte(value), override.Format)
+			} else {
+				configWithOverrides, err = overrideYsonConfigs(serializedConfig, []byte(value), override.Format)
+			}
+			if err != nil {
+				h.apiProxy.RecordWarning("Failure", fmt.Sprintf("Cannot apply configmap/%s %q override %q: %s",
+					name, descriptor.FileName, override.Name, err))
+				return nil, fmt.Errorf("failed to apply configmap/%s %q override %q: %w",
+					name, descriptor.FileName, override.Name, err)
+			}
+			h.apiProxy.RecordNormal("Override", fmt.Sprintf("Applied configmap/%s %q override %q",
+				name, descriptor.FileName, override.Name))
+			serializedConfig = configWithOverrides
 		}
 	}
 

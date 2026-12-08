@@ -93,12 +93,18 @@ spec:
         - mountPath: /var/run/secrets/yql-agent-exec-secret
           name: yql-agent-exec-secret
           readOnly: true
+        - mountPath: /var/run/yql-agent
+          name: yql-agent-runtime
+        - mountPath: /var/cache/yql-agent
+          name: yql-agent-file-storage
+        - mountPath: /var/log
+          name: yql-agent-logs
       enableServiceLinks: false
       initContainers:
       - command:
         - bash
         - -xc
-        - 'echo ''Init locations''; '
+        - 'echo ''Init locations''; mkdir -p /var/run/yql-agent; mkdir -p /var/cache/yql-agent; '
         env:
         - name: K8S_POD_NAME
           valueFrom:
@@ -127,6 +133,18 @@ spec:
           readOnly: true
         - mountPath: /config
           name: config
+        - mountPath: /var/run/secrets/yql-agent-secret
+          name: yql-agent-secret
+          readOnly: true
+        - mountPath: /var/run/secrets/yql-agent-exec-secret
+          name: yql-agent-exec-secret
+          readOnly: true
+        - mountPath: /var/run/yql-agent
+          name: yql-agent-runtime
+        - mountPath: /var/cache/yql-agent
+          name: yql-agent-file-storage
+        - mountPath: /var/log
+          name: yql-agent-logs
       - command:
         - bash
         - -xc
@@ -189,6 +207,12 @@ spec:
             mode: 256
             path: token
           secretName: yt-yql-agent-exec-secret
+      - emptyDir: {}
+        name: yql-agent-runtime
+      - emptyDir: {}
+        name: yql-agent-file-storage
+      - emptyDir: {}
+        name: yql-agent-logs
   updateStrategy: {}
 status:
   availableReplicas: 0

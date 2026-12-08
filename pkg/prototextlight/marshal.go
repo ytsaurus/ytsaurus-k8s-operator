@@ -48,7 +48,7 @@ func message(output *strings.Builder, value reflect.Value, depth int) error {
 	if value.Kind() != reflect.Struct {
 		return fmt.Errorf("prototextlight: expected struct, got %s", value.Type())
 	}
-	for i := 0; i < value.NumField(); i++ {
+	for i := range value.NumField() {
 		field := value.Type().Field(i)
 		if !field.IsExported() {
 			continue
@@ -93,7 +93,7 @@ func writeField(output *strings.Builder, name string, value reflect.Value, enum 
 		return nil
 	}
 	if value.Kind() == reflect.Slice {
-		for i := 0; i < value.Len(); i++ {
+		for i := range value.Len() {
 			if err := writeField(output, name, value.Index(i), enum, depth); err != nil {
 				return fmt.Errorf("item %d: %w", i, err)
 			}
