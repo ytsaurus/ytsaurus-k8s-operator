@@ -3,6 +3,7 @@ package components
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.ytsaurus.tech/yt/go/yt"
@@ -11,8 +12,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apihelpers"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apiproxy"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/consts"
+	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/k8sutil"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/resources"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/ypatch"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/ytconfig"
@@ -27,30 +30,53 @@ type YqlAgent struct {
 	initEnvironment *InitJob
 	secret          *resources.StringSecret
 	execSecret      *resources.StringSecret
+	qtworker        *Qtworker
 }
 
 func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc internalYtsaurusClient, master Component) *YqlAgent {
 	l := cfgen.GetComponentLabeller(consts.YqlAgentType, "")
 
 	resource := ytsaurus.GetResource()
+	spec := resource.Spec.YQLAgents
+
+	generators := []ConfigGenerator{ServerConfigGenerator(l, func() ([]byte, error) {
+		return cfgen.GetYQLAgentConfig(spec)
+	})}
+	opts := []Option{WithContainerPorts(corev1.ContainerPort{
+		Name: consts.YTRPCPortName, ContainerPort: consts.YQLAgentRPCPort, Protocol: corev1.ProtocolTCP,
+	})}
+	if spec.UseQtworker {
+		generators = append(generators, qtworkerConfigGenerators(cfgen, spec)...)
+
+		image := resource.Spec.CoreImage
+		if spec.Image != nil {
+			image = *spec.Image
+		}
+		for _, role := range qtworkerRoles() {
+			opts = append(opts, WithSidecarImage("qtworker-"+role, image))
+		}
+	}
+
+	instanceSpec := spec.InstanceSpec
+	instanceSpec.Locations = slices.Clone(spec.Locations)
+	for _, location := range []ytv1.LocationSpec{
+		{LocationType: ytv1.LocationTypeYqlAgentRuntime, Path: ytconfig.GetYQLAgentRuntimePath(spec)},
+		{LocationType: ytv1.LocationTypeYqlAgentFileStorage, Path: ytconfig.GetYQLAgentFileStoragePath(spec)},
+	} {
+		if apihelpers.FindFirstLocation(instanceSpec.Locations, location.LocationType) == nil {
+			instanceSpec.Locations = append(instanceSpec.Locations, location)
+		}
+	}
 
 	srv := newServer(
 		l,
 		ytsaurus,
-		&resource.Spec.YQLAgents.InstanceSpec,
+		&instanceSpec,
 		"/usr/bin/ytserver-yql-agent",
-		[]ConfigGenerator{
-			ServerConfigGenerator(l, func() ([]byte, error) {
-				return cfgen.GetYQLAgentConfig(resource.Spec.YQLAgents)
-			}),
-		},
+		generators,
 		cfgen.GetTimbertruckConfig,
 		consts.YQLAgentMonitoringPort,
-		WithContainerPorts(corev1.ContainerPort{
-			Name:          consts.YTRPCPortName,
-			ContainerPort: consts.YQLAgentRPCPort,
-			Protocol:      corev1.ProtocolTCP,
-		}),
+		opts...,
 	)
 
 	var execSecret *resources.StringSecret
@@ -79,6 +105,9 @@ func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc inte
 	}
 	yqlAgent.initEnvironment.AddScript(consts.YQLAgentInitializationScriptName, yqlAgent.createInitScript)
 	yqlAgent.initEnvironment.AddScript(consts.YQLAgentUpdateScriptName, yqlAgent.createUpdateScript)
+	if spec.UseQtworker {
+		yqlAgent.qtworker = newQtworker(spec)
+	}
 	return yqlAgent
 }
 
@@ -97,6 +126,24 @@ func (yqla *YqlAgent) Fetch(ctx context.Context) error {
 		yqla.secret,
 		yqla.execSecret,
 	)
+}
+
+func (yqla *YqlAgent) NeedUpdate() ComponentStatus {
+	status := yqla.serverComponent.NeedUpdate()
+	if !status.IsReady() || yqla.qtworker == nil {
+		return status
+	}
+	return yqla.qtworker.needUpdate(yqla.server)
+}
+
+func (yqla *YqlAgent) NeedSync() bool {
+	if yqla.serverComponent.NeedSync() {
+		return true
+	}
+	if yqla.qtworker == nil {
+		return false
+	}
+	return yqla.IsUpdatingResources() && yqla.qtworker.needUpdate(yqla.server).IsNeedUpdate()
 }
 
 func (yqla *YqlAgent) GetCypressPatch() ypatch.PatchSet {
@@ -179,6 +226,54 @@ func (yqla *YqlAgent) createUpdateScript() ([]string, error) {
 	)()
 }
 
+func (yqla *YqlAgent) configurePodSpec(podSpec *corev1.PodSpec) error {
+	container := &podSpec.Containers[0]
+
+	podSpec.Volumes = append(podSpec.Volumes, yqla.secret.GetTokenVolume(consts.YQLAgentTokenVolumeName))
+	container.VolumeMounts = append(container.VolumeMounts, yqla.secret.GetTokenVolumeMount(consts.YQLAgentTokenVolumeName))
+
+	if yqla.execSecret != nil {
+		podSpec.Volumes = append(podSpec.Volumes, yqla.execSecret.GetTokenVolume(consts.YQLExecTokenVolumeName))
+		container.VolumeMounts = append(container.VolumeMounts, yqla.execSecret.GetTokenVolumeMount(consts.YQLExecTokenVolumeName))
+	}
+
+	forceIPv4 := "0"
+	forceIPv6 := "0"
+	if yqla.ytsaurus.GetResource().Spec.UseIPv6 && !yqla.ytsaurus.GetResource().Spec.UseIPv4 {
+		forceIPv6 = "1"
+	} else if !yqla.ytsaurus.GetResource().Spec.UseIPv6 && yqla.ytsaurus.GetResource().Spec.UseIPv4 {
+		forceIPv4 = "1"
+	}
+	container.Env = append(container.Env,
+		corev1.EnvVar{Name: "YT_FORCE_IPV4", Value: forceIPv4},
+		corev1.EnvVar{Name: "YT_FORCE_IPV6", Value: forceIPv6},
+	)
+
+	spec := yqla.ytsaurus.GetResource().Spec.YQLAgents
+	for _, mount := range []struct {
+		directory  string
+		volumeName string
+	}{
+		{ytconfig.GetYQLAgentRuntimePath(spec), "yql-agent-runtime"},
+		{ytconfig.GetYQLAgentFileStoragePath(spec), "yql-agent-file-storage"},
+		{ytconfig.ChooseYQLAgentLoggingPath(spec), "yql-agent-logs"},
+	} {
+		if err := k8sutil.EnsureDirectoryMount(podSpec, container, mount.directory, mount.volumeName); err != nil {
+			return err
+		}
+	}
+	for i := range podSpec.InitContainers {
+		if podSpec.InitContainers[i].Name == consts.PrepareLocationsContainerName {
+			podSpec.InitContainers[i].VolumeMounts = slices.Clone(container.VolumeMounts)
+		}
+	}
+
+	if yqla.qtworker != nil {
+		yqla.qtworker.configurePodSpec(podSpec)
+	}
+	return nil
+}
+
 func (yqla *YqlAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
 
@@ -235,28 +330,14 @@ func (yqla *YqlAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, erro
 		if !dry {
 			ss := yqla.server.buildStatefulSet()
 
-			podSpec := &ss.Spec.Template.Spec
-			container := &podSpec.Containers[0]
-
-			podSpec.Volumes = append(podSpec.Volumes, yqla.secret.GetTokenVolume(consts.YQLAgentTokenVolumeName))
-			container.VolumeMounts = append(container.VolumeMounts, yqla.secret.GetTokenVolumeMount(consts.YQLAgentTokenVolumeName))
-
-			if yqla.execSecret != nil {
-				podSpec.Volumes = append(podSpec.Volumes, yqla.execSecret.GetTokenVolume(consts.YQLExecTokenVolumeName))
-				container.VolumeMounts = append(container.VolumeMounts, yqla.execSecret.GetTokenVolumeMount(consts.YQLExecTokenVolumeName))
+			if err := yqla.configurePodSpec(&ss.Spec.Template.Spec); err != nil {
+				return ComponentStatusBlocked("Cannot configure YQL agent volumes: %v", err), err
 			}
-
-			forceIPv4 := "0"
-			forceIPv6 := "0"
-			if yqla.ytsaurus.GetResource().Spec.UseIPv6 && !yqla.ytsaurus.GetResource().Spec.UseIPv4 {
-				forceIPv6 = "1"
-			} else if !yqla.ytsaurus.GetResource().Spec.UseIPv6 && yqla.ytsaurus.GetResource().Spec.UseIPv4 {
-				forceIPv4 = "1"
+			if yqla.qtworker != nil {
+				if err := yqla.qtworker.annotateResources(&ss.Spec.Template); err != nil {
+					return ComponentStatusWaitingFor("qtworker resources hash"), err
+				}
 			}
-			container.Env = append(container.Env,
-				corev1.EnvVar{Name: "YT_FORCE_IPV4", Value: forceIPv4},
-				corev1.EnvVar{Name: "YT_FORCE_IPV6", Value: forceIPv6},
-			)
 
 			err = yqla.server.Sync(ctx)
 		}

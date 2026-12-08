@@ -2,6 +2,7 @@ package ytconfig
 
 import (
 	"fmt"
+	"path"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/utils/ptr"
@@ -9,6 +10,7 @@ import (
 	"go.ytsaurus.tech/yt/go/yson"
 
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
+	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apihelpers"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/consts"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/version"
 )
@@ -18,14 +20,41 @@ var (
 	YQLAgentVersion06 = version.MustParse("0.6.0")
 )
 
+const (
+	YQLAgentRunDir         = "/var/run/yql-agent"
+	YQLTokenServiceSocket  = YQLAgentRunDir + "/token-service.sock"
+	YQLAgentFileStorageDir = "/var/cache/yql-agent-file-storage"
+
+	YQLAgentLibiconvPath = "/usr/lib/yql/libiconv.so"
+	YQLAgentLibidnPath   = "/usr/lib/yql/liblibidn-dynamic.so"
+)
+
+func GetYQLAgentRuntimePath(spec *ytv1.YQLAgentSpec) string {
+	if location := apihelpers.FindFirstLocation(spec.Locations, ytv1.LocationTypeYqlAgentRuntime); location != nil {
+		return location.Path
+	}
+	return YQLAgentRunDir
+}
+
+func GetYQLAgentFileStoragePath(spec *ytv1.YQLAgentSpec) string {
+	if location := apihelpers.FindFirstLocation(spec.Locations, ytv1.LocationTypeYqlAgentFileStorage); location != nil {
+		return location.Path
+	}
+	return YQLAgentFileStorageDir
+}
+
+func GetYQLTokenServiceSocket(spec *ytv1.YQLAgentSpec) string {
+	return path.Join(GetYQLAgentRuntimePath(spec), "token-service.sock")
+}
+
 // YQLGatewayAttr is a generic name/value setting with optional activation policy.
 type YQLGatewayAttr struct {
 	// Name is setting name.
-	Name string `yson:"name"`
+	Name string `yson:"name" prototext:"Name"`
 	// Value is setting value.
-	Value string `yson:"value"`
+	Value string `yson:"value" prototext:"Value"`
 	// Activation controls conditional activation. See TActivationPercentage.
-	Activation any `yson:"activation,omitempty"`
+	Activation any `yson:"activation,omitempty" prototext:"Activation,omitempty"`
 }
 
 // VanillaJobFile describes a file injected into vanilla DQ jobs.
@@ -294,73 +323,77 @@ type AdditionalSystemLib struct {
 // RemoteFilePattern describes a remote file URL matching rule.
 type RemoteFilePattern struct {
 	// Pattern is a regexp-like URL pattern.
-	Pattern string `yson:"pattern,omitempty"`
+	Pattern string `yson:"pattern,omitempty" prototext:"Pattern"`
 	// Cluster is cluster name extracted from URL.
-	Cluster string `yson:"cluster,omitempty"`
+	Cluster string `yson:"cluster,omitempty" prototext:"Cluster"`
 	// Path is cypress/object path extracted from URL.
-	Path string `yson:"path,omitempty"`
+	Path string `yson:"path,omitempty" prototext:"Path"`
 }
 
 // FileWithMD5 describes a file path with expected md5 checksum.
 type FileWithMD5 struct {
 	// File is a local path to file.
-	File string `yson:"file,omitempty"`
+	File string `yson:"file,omitempty" prototext:"File,omitempty"`
 	// MD5 is expected md5 checksum.
-	MD5 string `yson:"md5,omitempty"`
+	MD5 string `yson:"md5,omitempty" prototext:"Md5,omitempty"`
 }
 
 // YTClusterMapping describes one YT cluster entry in gateway mapping.
 type YTClusterMapping struct {
 	// Name is YQL cluster alias.
-	Name string `yson:"name,omitempty"`
+	Name string `yson:"name,omitempty" prototext:"Name,omitempty"`
 	// Cluster is actual YT cluster/proxy name.
-	Cluster string `yson:"cluster,omitempty"`
+	Cluster string `yson:"cluster,omitempty" prototext:"Cluster,omitempty"`
 	// Default marks default cluster for queries without explicit cluster.
-	Default bool `yson:"default,omitempty"`
+	Default bool `yson:"default,omitempty" prototext:"Default,omitempty"`
 	// YTToken is cluster-specific token.
-	YTToken string `yson:"yt_token,omitempty"`
+	YTToken string `yson:"yt_token,omitempty" prototext:"YTToken,omitempty"`
 	// YTName is optional display name of cluster.
-	YTName string `yson:"yt_name,omitempty"`
+	YTName string `yson:"yt_name,omitempty" prototext:"YTName,omitempty"`
 	// EnabledYtQlQueries enables YTQL queries on this cluster.
-	EnabledYtQlQueries bool `yson:"enabled_yt_ql_queries,omitempty"`
+	EnabledYtQlQueries bool `yson:"enabled_yt_ql_queries,omitempty" prototext:"EnabledYtQlQueries,omitempty"`
 	// EnabledSpytQueries enables SPYT queries on this cluster.
-	EnabledSpytQueries bool `yson:"enabled_spyt_queries,omitempty"`
+	EnabledSpytQueries bool `yson:"enabled_spyt_queries,omitempty" prototext:"-"`
 	// Settings stores per-cluster default YQL settings.
-	Settings []YQLGatewayAttr `yson:"settings,omitempty"`
+	Settings []YQLGatewayAttr `yson:"settings,omitempty" prototext:"Settings,omitempty"`
 }
 
 // YTGatewayConfig mirrors NYql::TYtGatewayConfig.
 type YTGatewayConfig struct {
 	// GatewayThreads is number of gateway threads.
-	GatewayThreads int `yson:"gateway_threads,omitempty"`
+	GatewayThreads int `yson:"gateway_threads,omitempty" prototext:"GatewayThreads"`
 	// YTLogLevel is YT gateway log verbosity level.
-	YTLogLevel string `yson:"yt_log_level,omitempty"`
+	YTLogLevel string `yson:"yt_log_level,omitempty" prototext:"YtLogLevel,enum,omitempty"`
 	// MRJobBin is path to map-reduce job binary.
-	MRJobBin string `yson:"mr_job_bin,omitempty"`
+	MRJobBin string `yson:"mr_job_bin,omitempty" prototext:"MrJobBin,omitempty"`
 	// MRJobBinMD5 is md5 of mr job binary.
-	MRJobBinMD5 string `yson:"mr_job_bin_md5,omitempty"`
+	MRJobBinMD5 string `yson:"mr_job_bin_md5,omitempty" prototext:"MrJobBinMd5,omitempty"`
 	// MRJobUDFsDir is path to directory with UDF libraries.
-	MRJobUDFsDir string `yson:"mr_job_udfs_dir,omitempty"`
+	MRJobUDFsDir string `yson:"mr_job_udfs_dir,omitempty" prototext:"MrJobUdfsDir,omitempty"`
 	// ExecuteUDFLocallyIfPossible enables local UDF execution optimization.
-	ExecuteUDFLocallyIfPossible *bool `yson:"execute_udf_locally_if_possible,omitempty"`
+	ExecuteUDFLocallyIfPossible *bool `yson:"execute_udf_locally_if_possible,omitempty" prototext:"ExecuteUdfLocallyIfPossible,omitempty"`
 	// LocalChainTest enables local chain test mode.
-	LocalChainTest *bool `yson:"local_chain_test,omitempty"`
+	LocalChainTest *bool `yson:"local_chain_test,omitempty" prototext:"LocalChainTest,omitempty"`
 	// YTDebugLogFile is path to YT debug log file.
-	YTDebugLogFile string `yson:"yt_debug_log_file,omitempty"`
+	YTDebugLogFile string `yson:"yt_debug_log_file,omitempty" prototext:"YtDebugLogFile,omitempty"`
 	// YTDebugLogSize is max YT debug log file size.
-	YTDebugLogSize int64 `yson:"yt_debug_log_size,omitempty"`
+	YTDebugLogSize int64 `yson:"yt_debug_log_size,omitempty" prototext:"YtDebugLogSize,omitempty"`
 	// YTDebugLogAlwaysWrite forces writing debug log even if empty.
-	YTDebugLogAlwaysWrite *bool `yson:"yt_debug_log_always_write,omitempty"`
+	YTDebugLogAlwaysWrite *bool `yson:"yt_debug_log_always_write,omitempty" prototext:"YtDebugLogAlwaysWrite,omitempty"`
 	// LocalChainFile is path to local chain file.
-	LocalChainFile string `yson:"local_chain_file,omitempty"`
+	LocalChainFile string `yson:"local_chain_file,omitempty" prototext:"LocalChainFile,omitempty"`
 	// MRJobSystemLibsWithMD5 lists additional system libs for mr jobs.
-	MRJobSystemLibsWithMD5 []FileWithMD5 `yson:"mr_job_system_libs_with_md5,omitempty"`
+	MRJobSystemLibsWithMD5 []FileWithMD5 `yson:"mr_job_system_libs_with_md5,omitempty" prototext:"MrJobSystemLibsWithMd5,omitempty"`
 	// RemoteFilePatterns lists URL patterns for remote files.
-	RemoteFilePatterns []RemoteFilePattern `yson:"remote_file_patterns,omitempty"`
+	RemoteFilePatterns []RemoteFilePattern `yson:"remote_file_patterns,omitempty" prototext:"RemoteFilePatterns,omitempty"`
 	// ClusterMapping lists YT clusters available to gateway.
-	ClusterMapping []YTClusterMapping `yson:"cluster_mapping,omitempty"`
+	ClusterMapping []YTClusterMapping `yson:"cluster_mapping,omitempty" prototext:"ClusterMapping,omitempty"`
 	// DefaultSettings stores gateway-level default settings.
-	DefaultSettings []YQLGatewayAttr `yson:"default_settings,omitempty"`
+	DefaultSettings []YQLGatewayAttr `yson:"default_settings,omitempty" prototext:"DefaultSettings,omitempty"`
+}
+
+type YQLTokenService struct {
+	UnixSocketPath string `yson:"unix_socket_path" prototext:"UnixSocketPath"`
 }
 
 // See TYqlPluginConfig in yt/yql/plugin/config.h
@@ -414,6 +447,21 @@ type YQLAgent struct {
 	// ProcessPluginConfig stores out-of-process plugin settings.
 	ProcessPluginConfig *ProcessYqlPluginConfig `yson:"process_plugin_config,omitempty"`
 
+	// UseQtworkerYQLPlugin enables query execution through the qtworker-backed YQL plugin.
+	UseQtworkerYQLPlugin bool `yson:"use_qtworker_yql_plugin,omitempty"`
+
+	// QtworkerInspectorPort is the inspector port used by the qtworker plugin.
+	QtworkerInspectorPort int `yson:"qtworker_inspector_port,omitempty"`
+
+	// QtworkerGatewaysConfigPath stores path to the plugin's protobuf text gateways config.
+	QtworkerGatewaysConfigPath string `yson:"qtworker_gateways_config_path,omitempty"`
+
+	// UseTokenResolver enables agent's token issuance service.
+	UseTokenResolver bool `yson:"use_token_resolver,omitempty"`
+
+	// TokenService defines settings for the agent's token issuance service.
+	TokenService *YQLTokenService `yson:"token_service,omitempty"`
+
 	// For backward compatibility.
 	MRJobBinary        string            `yson:"mr_job_binary,omitempty"`
 	UDFDirectory       string            `yson:"udf_directory,omitempty"`
@@ -435,6 +483,13 @@ func getYQLAgentLogging(spec *ytv1.YQLAgentSpec) Logging {
 }
 
 func getYQLAgentServerCarcass(spec *ytv1.YQLAgentSpec) (YQLAgentServer, error) {
+	fileStoragePath := GetYQLAgentFileStoragePath(spec)
+	if spec.UseQtworker {
+		// Use a separate file storage root to prevent the GetUsedClusters
+		// native plugin from blocking the qtworker forker process.
+		fileStoragePath = path.Join(fileStoragePath, "plugin")
+	}
+
 	c := YQLAgentServer{
 		CommonServer: CommonServer{
 			BasicServer: BasicServer{
@@ -449,10 +504,13 @@ func getYQLAgentServerCarcass(spec *ytv1.YQLAgentSpec) (YQLAgentServer, error) {
 				MRJobBin:     "/usr/bin/mrjob",
 				MRJobUDFsDir: "/usr/lib/yql",
 			},
+			FileStorageConfig: map[string]any{
+				"path": fileStoragePath,
+			},
 			YqlPluginSharedLibrary: "/usr/lib/yql/libyqlplugin.so",
 			AdditionalSystemLibs: []AdditionalSystemLib{
-				{File: "/usr/lib/yql/libiconv.so"},
-				{File: "/usr/lib/yql/liblibidn-dynamic.so"},
+				{File: YQLAgentLibiconvPath},
+				{File: YQLAgentLibidnPath},
 			},
 		},
 	}

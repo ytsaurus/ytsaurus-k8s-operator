@@ -133,6 +133,9 @@ data:
                     user="yql_agent";
                 };
             };
+            "file_storage_config"={
+                path="/var/cache/yql-agent-file-storage";
+            };
             "yt_token_path"="/var/run/secrets/yql-agent-secret/token";
             "yql_plugin_shared_library"="/usr/lib/yql/libyqlplugin.so";
             "additional_system_libs"=[
