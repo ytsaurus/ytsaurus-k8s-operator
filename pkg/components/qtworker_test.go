@@ -23,7 +23,7 @@ func TestQtworkerPodSpec(t *testing.T) {
 		Env:   []corev1.EnvVar{{Name: "YT_FORCE_IPV4", Value: "1"}},
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "runtime", MountPath: ytconfig.YQLAgentRunDir},
-			{Name: "file-storage", MountPath: ytconfig.YqlAgentFileStorageDir},
+			{Name: "file-storage", MountPath: ytconfig.YQLAgentFileStorageDir},
 			{Name: "logs", MountPath: "/var/log"},
 			{Name: "config", MountPath: "/config", ReadOnly: true},
 		},

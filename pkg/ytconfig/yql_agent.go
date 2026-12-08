@@ -23,7 +23,10 @@ var (
 const (
 	YQLAgentRunDir         = "/var/run/yql-agent"
 	YQLTokenServiceSocket  = YQLAgentRunDir + "/token-service.sock"
-	YqlAgentFileStorageDir = "/var/cache/yql-agent"
+	YQLAgentFileStorageDir = "/var/cache/yql-agent"
+
+	YQLAgentLibiconvPath = "/usr/lib/yql/libiconv.so"
+	YQLAgentLibidnPath   = "/usr/lib/yql/liblibidn-dynamic.so"
 )
 
 func GetYQLAgentRuntimePath(spec *ytv1.YQLAgentSpec) string {
@@ -37,7 +40,7 @@ func GetYQLAgentFileStoragePath(spec *ytv1.YQLAgentSpec) string {
 	if location := apihelpers.FindFirstLocation(spec.Locations, ytv1.LocationTypeYqlAgentFileCache); location != nil {
 		return location.Path
 	}
-	return YqlAgentFileStorageDir
+	return YQLAgentFileStorageDir
 }
 
 func GetYQLTokenServiceSocket(spec *ytv1.YQLAgentSpec) string {
@@ -499,8 +502,8 @@ func getYQLAgentServerCarcass(spec *ytv1.YQLAgentSpec) (YQLAgentServer, error) {
 			},
 			YqlPluginSharedLibrary: "/usr/lib/yql/libyqlplugin.so",
 			AdditionalSystemLibs: []AdditionalSystemLib{
-				{File: "/usr/lib/yql/libiconv.so"},
-				{File: "/usr/lib/yql/liblibidn-dynamic.so"},
+				{File: YQLAgentLibiconvPath},
+				{File: YQLAgentLibidnPath},
 			},
 		},
 	}
