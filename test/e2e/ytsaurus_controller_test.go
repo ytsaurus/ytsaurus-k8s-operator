@@ -34,6 +34,7 @@ import (
 	"go.ytsaurus.tech/yt/go/yterrors"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -2566,6 +2567,13 @@ exec "$@"`
 	Context("update plan strategy testing", Label("update", "plan", "strategy"), func() {
 		var podsBeforeUpdate map[string]corev1.Pod
 
+		withQueryTrackerAndYQLAgent := func() {
+			ytBuilder.WithQueryTracker()
+			ytBuilder.WithYqlAgent()
+			// Streaming::Process scans up to RLIMIT_NOFILE before exec. Kind can inherit a limit over one billion.
+			ytsaurus.Spec.YQLAgents.EntrypointWrapper = []string{"prlimit", "--nofile=4096:", "--"}
+		}
+
 		BeforeEach(func() {
 			By("Adding base components")
 			ytBuilder.WithBaseComponents()
@@ -2574,6 +2582,206 @@ exec "$@"`
 		JustBeforeEach(func(ctx context.Context) {
 			By("Getting pods before actions")
 			podsBeforeUpdate = getComponentPods(ctx, namespace)
+		})
+
+		Context("rolling HTTP proxies and bulk YQL agents", Label("rollingupdate", "bulk"), func() {
+			BeforeEach(func() {
+				withQueryTrackerAndYQLAgent()
+				ytsaurus.Spec.HTTPProxies[0].InstanceCount = 2
+				ytsaurus.Spec.HTTPProxies[0].MinReadyInstanceCount = ptr.To(int32(1))
+			})
+
+			It("recreates bulk YQL agents while the default HTTP proxy rollout is held open", func(ctx context.Context) {
+				By("Changing both components' static logging configurations in one update")
+				hp := &ytsaurus.Spec.HTTPProxies[0]
+				hp.Loggers[0].MinLogLevel = ytv1.LogLevelWarning
+				// New proxy pods cannot start until this ConfigMap exists. The old replica
+				// continues serving the YT client while YQL completes its bulk update.
+				const gate = "hold-proxy-rollout"
+				hp.Volumes = append(hp.Volumes, ytv1.Volume{
+					Name: gate, VolumeSource: ytv1.VolumeSource{
+						ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: gate}},
+					},
+				})
+				hp.VolumeMounts = append(hp.VolumeMounts, corev1.VolumeMount{Name: gate, MountPath: "/tmp/hold-proxy-rollout"})
+				ytsaurus.Spec.YQLAgents.Loggers[0].MinLogLevel = ytv1.LogLevelWarning
+				ytsaurus.Spec.UpdatePlan = []ytv1.ComponentUpdateSelector{
+					{
+						Component: ytv1.Component{Type: consts.HttpProxyType},
+						Strategy: &ytv1.ComponentUpdateStrategy{
+							RollingUpdate: &ytv1.ComponentRollingUpdateMode{},
+							RunPreChecks:  ptr.To(true),
+						},
+					},
+					{
+						Component: ytv1.Component{Type: consts.YqlAgentType},
+						Strategy:  &ytv1.ComponentUpdateStrategy{RunPreChecks: ptr.To(true)},
+					},
+				}
+				UpdateObject(ctx, ytsaurus)
+
+				By("Waiting for YQL to pass its precheck and remove its old pods")
+				yqlAgent := generator.GetComponentLabeller(consts.YqlAgentType, "")
+				EventuallyYtsaurus(ctx, ytsaurus, upgradeTimeout).Should(And(
+					HaveClusterUpdatingComponents(consts.HttpProxyType, consts.YqlAgentType),
+					HaveUpdateStatusConditionTrue(yqlAgent.GetReadyCondition()),
+					HaveUpdateStatusConditionTrue(yqlAgent.GetPodsRemovedCondition()),
+				))
+
+				By("Checking that the new YQL pod is serving before the proxy rollout is released")
+				yql := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "yqla"}}
+				Eventually(ctx, func(g Gomega) {
+					g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(yql), yql)).To(Succeed())
+					g.Expect(yql.Spec.Replicas).To(HaveValue(Equal(int32(1))))
+					g.Expect(yql.Status.ObservedGeneration).To(Equal(yql.Generation))
+					g.Expect(yql.Status.AvailableReplicas).To(Equal(int32(1)))
+					g.Expect(yql.Status.UpdatedReplicas).To(Equal(int32(1)))
+					var pod corev1.Pod
+					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: "yqla-0"}, &pod)).To(Succeed())
+					g.Expect(pod.UID).NotTo(Equal(podsBeforeUpdate["yqla-0"].UID))
+				}, upgradeTimeout, pollInterval).Should(Succeed())
+				proxy := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "hp"}}
+				EventuallyObject(ctx, proxy, reactionTimeout).Should(And(
+					HaveField("Status.UpdatedReplicas", int32(1)),
+					HaveField("Status.AvailableReplicas", int32(1)),
+				))
+				CurrentlyObject(ctx, ytsaurus).Should(HaveClusterStateUpdating())
+
+				By("Allowing the new proxy pods to start")
+				Expect(k8sClient.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: gate}})).To(Succeed())
+
+				By("Waiting for both components to finish updating")
+				EventuallyYtsaurus(ctx, ytsaurus, upgradeTimeout).Should(HaveClusterStateRunning())
+				pods := getChangedPods(podsBeforeUpdate, getComponentPods(ctx, namespace))
+				Expect(pods.Updated).To(ConsistOf("hp-0", "hp-1", "yqla-0"))
+			})
+		})
+
+		Context("OnDelete scheduler and bulk query tracker", Label("ondelete", "bulk"), func() {
+			BeforeEach(func() {
+				ytBuilder.WithQueryTracker()
+			})
+
+			It("completes the query tracker state job while the scheduler waits for manual deletion", func(ctx context.Context) {
+				qt := generator.GetComponentLabeller(consts.QueryTrackerType, "")
+				sch := generator.GetComponentLabeller(consts.SchedulerType, "")
+				job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: qt.GetInitJobName("qt-state")}}
+				CurrentlyObject(ctx, job).Should(HaveField("Status.Succeeded", int32(1)))
+				bootstrapJobUID := job.UID
+				oldScheduler := podsBeforeUpdate["sch-0"]
+
+				By("Starting both group updates in one generation")
+				ytsaurus.Spec.QueryTrackers.Loggers[0].MinLogLevel = ytv1.LogLevelWarning
+				ytsaurus.Spec.Schedulers.Loggers[0].MinLogLevel = ytv1.LogLevelWarning
+				ytsaurus.Spec.UpdatePlan = []ytv1.ComponentUpdateSelector{
+					{
+						Component: ytv1.Component{Type: consts.QueryTrackerType},
+						Strategy:  &ytv1.ComponentUpdateStrategy{RunPreChecks: ptr.To(true)},
+					},
+					{
+						Component: ytv1.Component{Type: consts.SchedulerType},
+						Strategy:  &ytv1.ComponentUpdateStrategy{OnDelete: &ytv1.ComponentOnDeleteUpdateMode{}},
+					},
+				}
+				UpdateObject(ctx, ytsaurus)
+
+				By("Waiting for the new query tracker state job to complete while the scheduler is held")
+				EventuallyYtsaurus(ctx, ytsaurus, upgradeTimeout).Should(And(
+					HaveClusterUpdatingComponents(consts.SchedulerType, consts.QueryTrackerType),
+					HaveUpdateStatusConditionTrue(sch.GetWaitingOnDeleteUpdateCondition()),
+					HaveUpdateStatusConditionTrue(qt.GetPodsRemovedCondition()),
+					HaveUpdateStatusConditionTrue(consts.ConditionQTStateUpdated),
+				))
+				CurrentlyObject(ctx, job).Should(And(
+					HaveField("UID", Not(Equal(bootstrapJobUID))),
+					HaveField("Status.Succeeded", int32(1)),
+				))
+				updatedJobUID := job.UID
+				replacement := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "qt-0"}}
+				CurrentlyObject(ctx, replacement).Should(HaveField("UID", Not(Equal(podsBeforeUpdate["qt-0"].UID))))
+				Expect(replacement.Labels[appsv1.StatefulSetRevisionLabel]).NotTo(Equal(podsBeforeUpdate["qt-0"].Labels[appsv1.StatefulSetRevisionLabel]))
+				scheduler := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: oldScheduler.Name}}
+				CurrentlyObject(ctx, scheduler).Should(HaveField("UID", oldScheduler.UID))
+				Expect(scheduler.Labels[appsv1.StatefulSetRevisionLabel]).To(Equal(oldScheduler.Labels[appsv1.StatefulSetRevisionLabel]))
+
+				By("Releasing the scheduler and verifying the state job is not repeated")
+				Expect(k8sClient.Delete(ctx, scheduler)).To(Succeed())
+				EventuallyYtsaurus(ctx, ytsaurus, upgradeTimeout).Should(HaveClusterStateRunning())
+				CurrentlyObject(ctx, job).Should(HaveField("UID", updatedJobUID))
+			})
+		})
+
+		Context("OnDelete RPC proxy and bulk components with update jobs", Label("ondelete", "bulk"), func() {
+			BeforeEach(func() {
+				ytBuilder.WithRPCProxies()
+				withQueryTrackerAndYQLAgent()
+				ytBuilder.WithQueueAgent()
+			})
+
+			It("completes component state jobs while the RPC proxy waits for manual deletion", func(ctx context.Context) {
+				groups := []struct {
+					component consts.ComponentType
+					spec      *ytv1.InstanceSpec
+					job       string
+					condition string
+				}{
+					{consts.SchedulerType, &ytsaurus.Spec.Schedulers.InstanceSpec, "op-archive", string(ytv1.UpdateStateWaitingForOpArchiveUpdate) + consts.ConditionUpdateStateComplete},
+					{consts.QueryTrackerType, &ytsaurus.Spec.QueryTrackers.InstanceSpec, "qt-state", consts.ConditionQTStateUpdated},
+					{consts.QueueAgentType, &ytsaurus.Spec.QueueAgents.InstanceSpec, "qa-state", consts.ConditionQAStateUpdated},
+					{consts.YqlAgentType, &ytsaurus.Spec.YQLAgents.InstanceSpec, "yql-agent-environment", string(ytv1.UpdateStateWaitingForYqlaUpdate) + consts.ConditionUpdateStateComplete},
+				}
+				jobUIDs := make(map[*batchv1.Job]types.UID)
+				oldProxy := podsBeforeUpdate["rp-0"]
+
+				By("Starting the four bulk updates and the OnDelete RPC proxy update together")
+				ytsaurus.Spec.RPCProxies[0].Loggers[0].MinLogLevel = ytv1.LogLevelWarning
+				ytsaurus.Spec.UpdatePlan = []ytv1.ComponentUpdateSelector{{
+					Component: ytv1.Component{Type: consts.RpcProxyType},
+					Strategy:  &ytv1.ComponentUpdateStrategy{OnDelete: &ytv1.ComponentOnDeleteUpdateMode{}},
+				}}
+				for _, group := range groups {
+					labeller := generator.GetComponentLabeller(group.component, "")
+					job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: labeller.GetInitJobName(group.job)}}
+					CurrentlyObject(ctx, job).Should(HaveField("Status.Succeeded", int32(1)))
+					jobUIDs[job] = job.UID
+					group.spec.Loggers[0].MinLogLevel = ytv1.LogLevelWarning
+					ytsaurus.Spec.UpdatePlan = append(ytsaurus.Spec.UpdatePlan, ytv1.ComponentUpdateSelector{
+						Component: ytv1.Component{Type: group.component},
+						Strategy:  &ytv1.ComponentUpdateStrategy{RunPreChecks: ptr.To(true)},
+					})
+				}
+				UpdateObject(ctx, ytsaurus)
+
+				By("Checking that every group completed its own new job before releasing the RPC proxy")
+				rpcProxy := generator.GetComponentLabeller(consts.RpcProxyType, "")
+				for _, group := range groups {
+					EventuallyYtsaurus(ctx, ytsaurus, upgradeTimeout).Should(And(
+						HaveClusterStateUpdating(),
+						HaveUpdateStatusConditionTrue(rpcProxy.GetWaitingOnDeleteUpdateCondition()),
+						HaveUpdateStatusConditionTrue(group.condition),
+					))
+				}
+				EventuallyYtsaurus(ctx, ytsaurus, reactionTimeout).Should(HaveField(
+					"Status.UpdateStatus.UpdatingComponentsSummary", MatchRegexp(`^\{rp \(waiting [^)]+\)\}$`),
+				))
+				for job, bootstrapUID := range jobUIDs {
+					CurrentlyObject(ctx, job).Should(And(
+						HaveField("UID", Not(Equal(bootstrapUID))),
+						HaveField("Status.Succeeded", int32(1)),
+					))
+					jobUIDs[job] = job.UID
+				}
+				proxy := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: oldProxy.Name}}
+				CurrentlyObject(ctx, proxy).Should(HaveField("UID", oldProxy.UID))
+				Expect(proxy.Labels[appsv1.StatefulSetRevisionLabel]).To(Equal(oldProxy.Labels[appsv1.StatefulSetRevisionLabel]))
+
+				By("Releasing the RPC proxy and checking that the jobs ran only once")
+				Expect(k8sClient.Delete(ctx, proxy)).To(Succeed())
+				EventuallyYtsaurus(ctx, ytsaurus, upgradeTimeout).Should(HaveClusterStateRunning())
+				for job, updateUID := range jobUIDs {
+					CurrentlyObject(ctx, job).Should(HaveField("UID", updateUID))
+				}
+			})
 		})
 
 		DescribeTableSubtree("bulk strategy", Label("bulk"),
