@@ -118,6 +118,13 @@ type loggingBuilder struct {
 	logging          Logging
 }
 
+func ChooseYQLAgentLoggingPath(spec *ytv1.YQLAgentSpec) string {
+	if location := apihelpers.FindFirstLocation(spec.Locations, ytv1.LocationTypeLogs); location != nil {
+		return location.Path
+	}
+	return consts.DefaultLogsPath
+}
+
 func ChooseJobProxyLoggingPath(spec *ytv1.InstanceSpec) string {
 	if location := apihelpers.FindFirstLocation(spec.Locations, ytv1.LocationTypeLogs); location != nil {
 		return location.Path + "/job-proxy"

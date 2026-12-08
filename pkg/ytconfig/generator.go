@@ -1262,6 +1262,16 @@ func (g *Generator) getYQLAgentConfigImpl(spec *ytv1.YQLAgentSpec) (YQLAgentServ
 	}
 	c.YQLAgent.DefaultCluster = g.ytsaurus.Name
 
+	if spec.UseTokenResolver {
+		c.YQLAgent.UseTokenResolver = true
+		c.YQLAgent.TokenService = &YQLTokenService{UnixSocketPath: GetYQLTokenServiceSocket(spec)}
+	}
+	if spec.UseQtworker {
+		c.YQLAgent.UseQtworkerYQLPlugin = true
+		c.YQLAgent.QtworkerInspectorPort = QtworkerInspectorPort
+		c.YQLAgent.QtworkerGatewaysConfigPath = "/config/" + QtworkerGatewaysConfigFile
+	}
+
 	if dq := spec.DQEngine; dq != nil {
 		c.YQLAgent.EnableDQ = ptr.To(true)
 		if err := g.fillYQLAgentDQEngine(&c.YQLAgent, dq, agentVersion); err != nil {
