@@ -218,11 +218,12 @@ func (c *StrawberryController) syncComponents(ctx context.Context) (err error) {
 
 	deployment.Spec.Template.Spec.Containers = []corev1.Container{
 		{
-			Image:   c.microservice.getImage(),
-			Name:    consts.StrawberryContainerName,
-			EnvFrom: c.getEnvSource(),
-			Env:     getDefaultEnv(),
-			Command: c.getCommand("run", ControllerConfigFileName),
+			Image:     c.microservice.getImage(),
+			Name:      consts.StrawberryContainerName,
+			Resources: *c.spec.Resources.DeepCopy(),
+			EnvFrom:   c.getEnvSource(),
+			Env:       getDefaultEnv(),
+			Command:   c.getCommand("run", ControllerConfigFileName),
 			Ports: []corev1.ContainerPort{
 				{
 					Name:          consts.HTTPPortName,
