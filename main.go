@@ -48,7 +48,6 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -93,46 +92,13 @@ func setupWebhooks(mgr ctrl.Manager) error {
 	return nil
 }
 
-type kubeAPIRateLimitOptions struct {
-	qps   *float32
-	burst *int
-}
-
-func (o *kubeAPIRateLimitOptions) bindFlags(flags *flag.FlagSet) {
-	flags.Func("kube-api-qps", "Kubernetes API client requests per second (-1 disables client-side throttling, 0 uses the client-go default; omitted preserves the existing setting)", func(value string) error {
-		qps, err := strconv.ParseFloat(value, 32)
-		if err != nil || math.IsNaN(qps) || math.IsInf(qps, 0) || (qps < 0 && qps != -1) {
-			return fmt.Errorf("QPS must be -1 or a finite non-negative number: %q", value)
-		}
-		o.qps = ptr.To(float32(qps))
-		return nil
-	})
-	flags.Func("kube-api-burst", "Kubernetes API client burst size (0 uses the client-go default; omitted preserves the existing setting)", func(value string) error {
-		burst, err := strconv.Atoi(value)
-		if err != nil || burst < 0 {
-			return fmt.Errorf("burst must be a non-negative integer: %q", value)
-		}
-		o.burst = ptr.To(burst)
-		return nil
-	})
-}
-
-func (o *kubeAPIRateLimitOptions) apply(config *rest.Config) {
-	if o.qps != nil {
-		config.QPS = *o.qps
-	}
-	if o.burst != nil {
-		config.Burst = *o.burst
-	}
-}
-
 func main() {
 	var watchOperatorInstance string
 	var metricsAddr string
 	var enableLeaderElection bool
 	var probeAddr string
 	var maxConcurrentReconciles int
-	var kubeAPIRateLimit kubeAPIRateLimitOptions
+	var kubeAPIQPS, kubeAPIBurst string
 	flag.BoolFunc("version", "print the version", func(s string) error {
 		version.PrintVersion()
 		os.Exit(0)
@@ -146,7 +112,8 @@ func main() {
 		"Enable leader election for controller manager. "+
 			"Enabling this will ensure there is only one active controller manager.")
 	flag.IntVar(&maxConcurrentReconciles, "max-concurrent-reconciles", 1, "The maximum number of concurrent Reconciles which can be run")
-	kubeAPIRateLimit.bindFlags(flag.CommandLine)
+	flag.StringVar(&kubeAPIQPS, "kube-api-qps", os.Getenv("KUBE_API_QPS"), "Kubernetes API client QPS (negative disables rate limiting, 0 uses the client-go default)")
+	flag.StringVar(&kubeAPIBurst, "kube-api-burst", os.Getenv("KUBE_API_BURST"), "Kubernetes API client burst (0 uses the client-go default)")
 	opts := zap.Options{
 		TimeEncoder: zapcore.ISO8601TimeEncoder,
 	}
@@ -259,7 +226,22 @@ func main() {
 	}
 
 	kubeConfig := ctrl.GetConfigOrDie()
-	kubeAPIRateLimit.apply(kubeConfig)
+	if kubeAPIQPS != "" {
+		qps, err := strconv.ParseFloat(kubeAPIQPS, 32)
+		if err != nil || math.IsNaN(qps) || math.IsInf(qps, 0) {
+			setupLog.Error(fmt.Errorf("QPS must be a finite number: %q", kubeAPIQPS), "Invalid kube-api-qps")
+			os.Exit(1)
+		}
+		kubeConfig.QPS = float32(qps)
+	}
+	if kubeAPIBurst != "" {
+		burst, err := strconv.Atoi(kubeAPIBurst)
+		if err != nil || burst < 0 {
+			setupLog.Error(fmt.Errorf("burst must be a non-negative integer: %q", kubeAPIBurst), "Invalid kube-api-burst")
+			os.Exit(1)
+		}
+		kubeConfig.Burst = burst
+	}
 	mgr, err := ctrl.NewManager(kubeConfig, managerOptions)
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")

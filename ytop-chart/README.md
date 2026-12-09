@@ -90,14 +90,20 @@ The following table lists the configurable parameters of the chart and their def
 
 #### Kubernetes API rate limiting
 
-By default, the operator preserves controller-runtime's client configuration, which disables client-side rate limiting. To enable it, append the following options to the existing `controllerManager.manager.args` list:
+By default, the operator preserves controller-runtime's client configuration, which disables client-side rate limiting. To enable it with Helm, set the following values:
 
-- `--kube-api-qps=50` — the sustained request rate per Kubernetes API client.
-- `--kube-api-burst=100` — the number of requests allowed in a burst.
+```yaml
+controllerManager:
+  manager:
+    env:
+      KUBE_API_QPS: 50
+      KUBE_API_BURST: 100
+```
 
 The values above are examples; choose settings appropriate for your cluster.
-A QPS of `-1` disables client-side rate limiting. A QPS or burst of `0` selects the corresponding client-go default.
-Each omitted option leaves its existing setting unchanged. A burst setting alone does not enable rate limiting if QPS is disabled.
+The command-line flags `--kube-api-qps` and `--kube-api-burst` override the corresponding environment variables.
+A negative QPS (for example, `-1`) disables client-side rate limiting. A QPS or burst of `0` selects the corresponding client-go default.
+If neither the flag nor its environment variable is set, the existing setting is preserved.
 
 ### Metrics service
 
