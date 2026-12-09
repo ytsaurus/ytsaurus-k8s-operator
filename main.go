@@ -19,7 +19,9 @@ package main
 import (
 	"flag"
 	"fmt"
+	"math"
 	"os"
+	"strconv"
 	"strings"
 
 	"k8s.io/utils/ptr"
@@ -46,6 +48,7 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -90,12 +93,46 @@ func setupWebhooks(mgr ctrl.Manager) error {
 	return nil
 }
 
+type kubeAPIRateLimitOptions struct {
+	qps   *float32
+	burst *int
+}
+
+func (o *kubeAPIRateLimitOptions) bindFlags(flags *flag.FlagSet) {
+	flags.Func("kube-api-qps", "Kubernetes API client requests per second (-1 disables client-side throttling, 0 uses the client-go default; omitted preserves the existing setting)", func(value string) error {
+		qps, err := strconv.ParseFloat(value, 32)
+		if err != nil || math.IsNaN(qps) || math.IsInf(qps, 0) || (qps < 0 && qps != -1) {
+			return fmt.Errorf("QPS must be -1 or a finite non-negative number: %q", value)
+		}
+		o.qps = ptr.To(float32(qps))
+		return nil
+	})
+	flags.Func("kube-api-burst", "Kubernetes API client burst size (0 uses the client-go default; omitted preserves the existing setting)", func(value string) error {
+		burst, err := strconv.Atoi(value)
+		if err != nil || burst < 0 {
+			return fmt.Errorf("burst must be a non-negative integer: %q", value)
+		}
+		o.burst = ptr.To(burst)
+		return nil
+	})
+}
+
+func (o *kubeAPIRateLimitOptions) apply(config *rest.Config) {
+	if o.qps != nil {
+		config.QPS = *o.qps
+	}
+	if o.burst != nil {
+		config.Burst = *o.burst
+	}
+}
+
 func main() {
 	var watchOperatorInstance string
 	var metricsAddr string
 	var enableLeaderElection bool
 	var probeAddr string
 	var maxConcurrentReconciles int
+	var kubeAPIRateLimit kubeAPIRateLimitOptions
 	flag.BoolFunc("version", "print the version", func(s string) error {
 		version.PrintVersion()
 		os.Exit(0)
@@ -109,6 +146,7 @@ func main() {
 		"Enable leader election for controller manager. "+
 			"Enabling this will ensure there is only one active controller manager.")
 	flag.IntVar(&maxConcurrentReconciles, "max-concurrent-reconciles", 1, "The maximum number of concurrent Reconciles which can be run")
+	kubeAPIRateLimit.bindFlags(flag.CommandLine)
 	opts := zap.Options{
 		TimeEncoder: zapcore.ISO8601TimeEncoder,
 	}
@@ -220,7 +258,9 @@ func main() {
 		}
 	}
 
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), managerOptions)
+	kubeConfig := ctrl.GetConfigOrDie()
+	kubeAPIRateLimit.apply(kubeConfig)
+	mgr, err := ctrl.NewManager(kubeConfig, managerOptions)
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
 		os.Exit(1)
