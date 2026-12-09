@@ -19,7 +19,9 @@ package main
 import (
 	"flag"
 	"fmt"
+	"math"
 	"os"
+	"strconv"
 	"strings"
 
 	"k8s.io/utils/ptr"
@@ -96,6 +98,7 @@ func main() {
 	var enableLeaderElection bool
 	var probeAddr string
 	var maxConcurrentReconciles int
+	var kubeAPIQPS, kubeAPIBurst string
 	flag.BoolFunc("version", "print the version", func(s string) error {
 		version.PrintVersion()
 		os.Exit(0)
@@ -109,6 +112,8 @@ func main() {
 		"Enable leader election for controller manager. "+
 			"Enabling this will ensure there is only one active controller manager.")
 	flag.IntVar(&maxConcurrentReconciles, "max-concurrent-reconciles", 1, "The maximum number of concurrent Reconciles which can be run")
+	flag.StringVar(&kubeAPIQPS, "kube-api-qps", os.Getenv("KUBE_API_QPS"), "Kubernetes API client QPS (negative disables rate limiting, 0 uses the client-go default)")
+	flag.StringVar(&kubeAPIBurst, "kube-api-burst", os.Getenv("KUBE_API_BURST"), "Kubernetes API client burst (0 uses the client-go default)")
 	opts := zap.Options{
 		TimeEncoder: zapcore.ISO8601TimeEncoder,
 	}
@@ -220,7 +225,24 @@ func main() {
 		}
 	}
 
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), managerOptions)
+	kubeConfig := ctrl.GetConfigOrDie()
+	if kubeAPIQPS != "" {
+		qps, err := strconv.ParseFloat(kubeAPIQPS, 32)
+		if err != nil || math.IsNaN(qps) || math.IsInf(qps, 0) {
+			setupLog.Error(fmt.Errorf("QPS must be a finite number: %q", kubeAPIQPS), "Invalid kube-api-qps")
+			os.Exit(1)
+		}
+		kubeConfig.QPS = float32(qps)
+	}
+	if kubeAPIBurst != "" {
+		burst, err := strconv.Atoi(kubeAPIBurst)
+		if err != nil || burst < 0 {
+			setupLog.Error(fmt.Errorf("burst must be a non-negative integer: %q", kubeAPIBurst), "Invalid kube-api-burst")
+			os.Exit(1)
+		}
+		kubeConfig.Burst = burst
+	}
+	mgr, err := ctrl.NewManager(kubeConfig, managerOptions)
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
 		os.Exit(1)
