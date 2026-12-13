@@ -2,9 +2,12 @@ package components
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	"go.ytsaurus.tech/yt/go/ypath"
 	"go.ytsaurus.tech/yt/go/yt"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 
@@ -113,12 +116,68 @@ func (n *DataNode) UpdatePreCheck(ctx context.Context) ComponentStatus {
 		return ComponentStatusBlocked("YT client is not available")
 	}
 
+	if getComponentUpdateStrategy(n.ytsaurus, n.GetType(), n.GetShortName()) == ytv1.ComponentUpdateModeTypeRollingUpdate {
+		if status := n.checkLastUpdatedDataNode(ctx, ytClient); status.SyncStatus != SyncStatusReady {
+			return status
+		}
+	}
+
 	for _, check := range dataNodeRollingCounterChecks {
 		if status := checkDataNodeCounter(ctx, ytClient, check); status.SyncStatus != SyncStatusReady {
 			return status
 		}
 	}
 
+	return ComponentStatusReady()
+}
+
+// checkLastUpdatedDataNode verifies the data node released last by the rolling partition
+// (ordinal == partition): its pod must be Ready at the update revision, and the node itself
+// must report online, which it does only after every master cell has acknowledged its
+// full data heartbeat.
+func (n *DataNode) checkLastUpdatedDataNode(ctx context.Context, ytClient yt.Client) ComponentStatus {
+	roll, err := n.server.getRollingUpdateStatus(ctx)
+	if err != nil {
+		return ComponentStatusBlocked("Failed to get rolling update status: %v", err)
+	}
+	if roll == nil {
+		return ComponentStatusBlocked("Waiting for StatefulSet status of %s", n.GetFullName())
+	}
+	if roll.partition >= roll.totalCount {
+		// No pods have been released yet.
+		return ComponentStatusReady()
+	}
+
+	ordinal := int(roll.partition)
+	podName := fmt.Sprintf("%s-%d", n.GetLabeller().GetServerStatefulSetName(), ordinal)
+	pods, err := n.server.listPods(ctx)
+	if err != nil {
+		return ComponentStatusBlocked("Failed to list pods: %v", err)
+	}
+	i := slices.IndexFunc(pods, func(pod corev1.Pod) bool { return pod.Name == podName })
+	if i < 0 || podIsTerminating(&pods[i]) ||
+		pods[i].Labels[appsv1.StatefulSetRevisionLabel] != roll.updateRevision ||
+		!podConditionIsTrue(&pods[i], corev1.PodReady) {
+		return ComponentStatusBlocked("Waiting for data node pod %s to be ready at revision %s", podName, roll.updateRevision)
+	}
+
+	address := n.GetLabeller().GetInstanceAddressPort(ordinal, consts.DataNodeRPCPort)
+	sensorPath := ypath.Path(consts.ComponentCypressPath(consts.DataNodeType)).
+		JoinChild(address, "orchid", "sensors", "yt", "data_node", "online")
+	var projections []struct {
+		Value float64 `yson:"value"`
+	}
+	if err := ytClient.GetNode(ctx, sensorPath, &projections, nil); err != nil {
+		return ComponentStatusBlocked("Waiting for data node %s to report its online state: %v", address, err)
+	}
+	if len(projections) == 0 {
+		return ComponentStatusBlocked("Waiting for data node %s to report its online state", address)
+	}
+	for _, projection := range projections {
+		if projection.Value != 1 {
+			return ComponentStatusBlocked("Waiting for data node %s to be online on all master cells", address)
+		}
+	}
 	return ComponentStatusReady()
 }
 
