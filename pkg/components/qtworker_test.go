@@ -11,8 +11,8 @@ import (
 )
 
 func TestQtworkerPodSpec(t *testing.T) {
-	spec := &ytv1.YQLAgentSpec{
-		QtworkerResources: map[string]corev1.ResourceRequirements{
+	spec := &ytv1.YQLQtworkerSpec{
+		Resources: map[string]corev1.ResourceRequirements{
 			"core":   {Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}},
 			"forker": {Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")}},
 		},
@@ -48,7 +48,7 @@ func TestQtworkerPodSpec(t *testing.T) {
 		require.Equal(t, pod.Containers[0].Image, worker.Image)
 		require.Equal(t, pod.Containers[0].VolumeMounts, worker.VolumeMounts)
 		require.Equal(t, pod.Containers[0].Env, worker.Env)
-		require.Equal(t, spec.QtworkerResources[role], worker.Resources)
+		require.Equal(t, spec.Resources[role], worker.Resources)
 		require.Nil(t, worker.ReadinessProbe)
 		require.Nil(t, worker.LivenessProbe)
 	}

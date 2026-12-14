@@ -1266,7 +1266,7 @@ func (g *Generator) getYQLAgentConfigImpl(spec *ytv1.YQLAgentSpec) (YQLAgentServ
 		c.YQLAgent.UseTokenResolver = true
 		c.YQLAgent.TokenService = &YQLTokenService{UnixSocketPath: GetYQLTokenServiceSocket(spec)}
 	}
-	if spec.UseQtworker {
+	if spec.Qtworker != nil {
 		c.YQLAgent.UseQtworkerYQLPlugin = true
 		c.YQLAgent.QtworkerInspectorPort = QtworkerInspectorPort
 		c.YQLAgent.QtworkerGatewaysConfigPath = "/config/" + QtworkerGatewaysConfigFile

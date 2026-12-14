@@ -1100,21 +1100,52 @@ var _ = Describe("Components reconciler", Label("reconciler"), func() {
 	})
 
 	Context("With YQL-agent", func() {
-		Context("HTTP", func() {
+		BeforeEach(func() {
+			ytBuilder.WithQueryTracker()
+			ytBuilder.WithYqlAgent()
+		})
+
+		It("Test", func(ctx context.Context) {})
+
+		Context("DQ", func() {
 			BeforeEach(func() {
-				ytBuilder.WithQueryTracker()
-				ytBuilder.WithYqlAgent()
 				ytBuilder.WithYqlAgentDQ()
 			})
 			It("Test", func(ctx context.Context) {})
+
+			Context("with HTTPS-only", func() {
+				BeforeEach(func() {
+					ytBuilder.WithHTTPSProxies("https-server-cert", true)
+					const image = "localhost/query-tracker:0.6.0"
+					ytsaurus.Spec.QueryTrackers.Image = ptr.To(image)
+					ytsaurus.Spec.YQLAgents.Image = ptr.To(image)
+				})
+				It("Test", func(ctx context.Context) {})
+			})
 		})
-		Context("HTTPS-only", func() {
+
+		Context("Qtworker", func() {
 			BeforeEach(func() {
-				ytBuilder.WithHTTPSProxies("https-server-cert", true)
-				ytBuilder.Images.QueryTracker = "localhost/query-tracker:0.6.0"
-				ytBuilder.WithQueryTracker()
-				ytBuilder.WithYqlAgent()
-				ytBuilder.WithYqlAgentDQ()
+				ytsaurus.Spec.YQLAgents.Qtworker = &ytv1.YQLQtworkerSpec{
+					Resources: map[string]corev1.ResourceRequirements{
+						"core":   {Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m")}},
+						"forker": {Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")}},
+					},
+				}
+			})
+			It("Test", func(ctx context.Context) {})
+
+			Context("with token resolver", func() {
+				BeforeEach(func() {
+					ytsaurus.Spec.YQLAgents.UseTokenResolver = true
+				})
+				It("Test", func(ctx context.Context) {})
+			})
+		})
+
+		Context("Token resolver", func() {
+			BeforeEach(func() {
+				ytsaurus.Spec.YQLAgents.UseTokenResolver = true
 			})
 			It("Test", func(ctx context.Context) {})
 		})

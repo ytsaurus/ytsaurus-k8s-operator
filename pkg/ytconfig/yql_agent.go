@@ -484,7 +484,7 @@ func getYQLAgentLogging(spec *ytv1.YQLAgentSpec) Logging {
 
 func getYQLAgentServerCarcass(spec *ytv1.YQLAgentSpec) (YQLAgentServer, error) {
 	fileStoragePath := GetYQLAgentFileStoragePath(spec)
-	if spec.UseQtworker {
+	if spec.Qtworker != nil {
 		// Use a separate file storage root to prevent the GetUsedClusters
 		// native plugin from blocking the qtworker forker process.
 		fileStoragePath = path.Join(fileStoragePath, "plugin")
