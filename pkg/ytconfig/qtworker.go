@@ -161,10 +161,8 @@ func (g *Generator) GetQtworkerWorkerConfig(spec *ytv1.YQLAgentSpec) *YQLWorkerC
 		},
 		DisableUnwinding: true,
 	}
-	if roleResources, ok := spec.QtworkerResources["forker"]; ok {
-		if limit, ok := roleResources.Limits["memory"]; ok && limit.Sign() > 0 {
-			config.Executor.MemoryLimitMb = uint64(max(int64(1), limit.Value()/(1024*1024)))
-		}
+	if limit, ok := spec.Qtworker.Resources["forker"].Limits["memory"]; ok && limit.Sign() > 0 {
+		config.Executor.MemoryLimitMb = uint64(max(int64(1), limit.Value()/(1024*1024)))
 	}
 	if spec.UseTokenResolver {
 		config.Executor.YtTokenResolver = &YQLWorkerTokenResolver{

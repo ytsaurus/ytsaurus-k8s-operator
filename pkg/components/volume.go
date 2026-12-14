@@ -265,6 +265,6 @@ func getDefaultEnv() []corev1.EnvVar {
 func getNativeClientConfigEnv() []corev1.EnvVar {
 	return []corev1.EnvVar{{
 		Name:  consts.ClientConfigPathEnv,
-		Value: path.Join(consts.ConfigTemplateMountPoint, consts.ClientConfigFileName),
+		Value: path.Join(consts.ConfigMountPoint, consts.ClientConfigFileName),
 	}}
 }

@@ -45,7 +45,7 @@ func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc inte
 	opts := []Option{WithContainerPorts(corev1.ContainerPort{
 		Name: consts.YTRPCPortName, ContainerPort: consts.YQLAgentRPCPort, Protocol: corev1.ProtocolTCP,
 	})}
-	if spec.UseQtworker {
+	if spec.Qtworker != nil {
 		generators = append(generators, qtworkerConfigGenerators(cfgen, spec)...)
 
 		image := resource.Spec.CoreImage
@@ -105,8 +105,8 @@ func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc inte
 	}
 	yqlAgent.initEnvironment.AddScript(consts.YQLAgentInitializationScriptName, yqlAgent.createInitScript)
 	yqlAgent.initEnvironment.AddScript(consts.YQLAgentUpdateScriptName, yqlAgent.createUpdateScript)
-	if spec.UseQtworker {
-		yqlAgent.qtworker = newQtworker(spec)
+	if spec.Qtworker != nil {
+		yqlAgent.qtworker = newQtworker(spec.Qtworker)
 	}
 	return yqlAgent
 }

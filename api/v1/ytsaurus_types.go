@@ -917,11 +917,7 @@ type YQLAgentSpec struct {
 	InstanceSpec `json:",inline"`
 	// Run YQL queries using dedicated query worker, which is collocated with YQL agent
 	// +optional
-	UseQtworker bool `json:"useQtworker,omitempty"`
-	// Resource requirements for dedicated query worker containers, specified for each role.
-	// Omitted roles have no requirements.
-	// +optional
-	QtworkerResources map[string]corev1.ResourceRequirements `json:"qtworkerResources,omitempty"`
+	Qtworker *YQLQtworkerSpec `json:"qtWorker,omitempty"`
 	// Resolve query tokens on demand through the agent's local token service.
 	// +optional
 	UseTokenResolver bool `json:"useTokenResolver,omitempty"`
@@ -929,6 +925,16 @@ type YQLAgentSpec struct {
 	// Set to {} to execute queries using a shared pool of vanilla worker jobs.
 	// Use configOverrides to configure parameters not exposed here.
 	DQEngine *YQLDQEngineSpec `json:"dqEngine,omitempty"`
+}
+
+// YQLQtworkerSpec configures dedicated query worker.
+// For settings not exposed here, use configOverrides for
+// qtworker-worker.conf or qtworker-fs.conf
+type YQLQtworkerSpec struct {
+	// Resource requirements for each role: master, core, or forker.
+	// Omitted roles have no requirements.
+	// +optional
+	Resources map[string]corev1.ResourceRequirements `json:"resources,omitempty"`
 }
 
 // YQLDQEngineSpec configures the shared pool of DQ worker jobs.

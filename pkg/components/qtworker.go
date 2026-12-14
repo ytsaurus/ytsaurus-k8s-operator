@@ -13,10 +13,10 @@ import (
 const qtworkerResourcesHashAnnotation = "ytsaurus.tech/qtworker-resources-hash"
 
 type Qtworker struct {
-	spec *ytv1.YQLAgentSpec
+	spec *ytv1.YQLQtworkerSpec
 }
 
-func newQtworker(spec *ytv1.YQLAgentSpec) *Qtworker {
+func newQtworker(spec *ytv1.YQLQtworkerSpec) *Qtworker {
 	return &Qtworker{spec: spec}
 }
 
@@ -33,7 +33,7 @@ func qtworkerConfigGenerators(cfgen *ytconfig.Generator, spec *ytv1.YQLAgentSpec
 }
 
 func (worker *Qtworker) annotateResources(template *corev1.PodTemplateSpec) error {
-	hash, err := resources.Hash(worker.spec.QtworkerResources)
+	hash, err := resources.Hash(worker.spec.Resources)
 	if err != nil {
 		return err
 	}
@@ -42,7 +42,7 @@ func (worker *Qtworker) annotateResources(template *corev1.PodTemplateSpec) erro
 }
 
 func (worker *Qtworker) needUpdate(server server) ComponentStatus {
-	hash, err := resources.Hash(worker.spec.QtworkerResources)
+	hash, err := resources.Hash(worker.spec.Resources)
 	if err != nil {
 		return ComponentStatusBlocked("Cannot hash qtworker resources: %v", err)
 	}
@@ -64,7 +64,7 @@ func (worker *Qtworker) configurePodSpec(podSpec *corev1.PodSpec) {
 				"--gateways-cfg", "/config/" + ytconfig.QtworkerGatewaysConfigFile},
 			Env: slices.Clone(agent.Env), VolumeMounts: slices.Clone(agent.VolumeMounts),
 		}
-		if roleResources, ok := spec.QtworkerResources[role]; ok {
+		if roleResources, ok := spec.Resources[role]; ok {
 			container.Resources = *roleResources.DeepCopy()
 		}
 		podSpec.Containers = append(podSpec.Containers, container)

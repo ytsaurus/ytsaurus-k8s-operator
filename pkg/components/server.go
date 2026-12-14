@@ -579,7 +579,7 @@ func (s *serverImpl) rebuildStatefulSet() *appsv1.StatefulSet {
 	if len(s.configs.generators) < 1 {
 		panic("expected at least one config file")
 	}
-	filename := s.configs.generators[0].FileName
+	serverConfig := s.configs.generators[0].FileName
 
 	configTemplatePaths := make([]string, 0, len(s.configs.generators))
 	for _, generator := range s.configs.generators {
@@ -600,7 +600,7 @@ func (s *serverImpl) rebuildStatefulSet() *appsv1.StatefulSet {
 
 	command := make([]string, 0, 3+len(s.instanceSpec.EntrypointWrapper))
 	command = append(command, s.instanceSpec.EntrypointWrapper...)
-	command = append(command, s.binaryPath, "--config", path.Join(consts.ConfigMountPoint, filename))
+	command = append(command, s.binaryPath, "--config", path.Join(consts.ConfigMountPoint, serverConfig))
 
 	// Init containers share resource requests and limits to preserve guaranteed QoS class.
 	initResources := s.instanceSpec.Resources.DeepCopy()
