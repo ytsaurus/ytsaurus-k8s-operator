@@ -47,6 +47,11 @@ func GetYQLTokenServiceSocket(spec *ytv1.YQLAgentSpec) string {
 	return path.Join(GetYQLAgentRuntimePath(spec), "token-service.sock")
 }
 
+func YQLAgentNeedsToken(spec *ytv1.YQLAgentSpec) bool {
+	// The DQ coordinator uses the agent token even when query tokens are resolved on demand.
+	return !spec.UseTokenResolver || spec.DQEngine != nil
+}
+
 // YQLGatewayAttr is a generic name/value setting with optional activation policy.
 type YQLGatewayAttr struct {
 	// Name is setting name.
@@ -499,7 +504,6 @@ func getYQLAgentServerCarcass(spec *ytv1.YQLAgentSpec) (YQLAgentServer, error) {
 		},
 		User: consts.YQLAgentUserName,
 		YQLAgent: YQLAgent{
-			YTTokenPath: getTokenVolumePath(consts.YQLAgentTokenVolumeName),
 			GatewayConfig: &YTGatewayConfig{
 				MRJobBin:     "/usr/bin/mrjob",
 				MRJobUDFsDir: "/usr/lib/yql",
@@ -513,6 +517,10 @@ func getYQLAgentServerCarcass(spec *ytv1.YQLAgentSpec) (YQLAgentServer, error) {
 				{File: YQLAgentLibidnPath},
 			},
 		},
+	}
+
+	if YQLAgentNeedsToken(spec) {
+		c.YQLAgent.YTTokenPath = getTokenVolumePath(consts.YQLAgentTokenVolumeName)
 	}
 
 	// For backward compatibility.
