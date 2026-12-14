@@ -116,9 +116,30 @@ func (n *DataNode) UpdatePreCheck(ctx context.Context) ComponentStatus {
 		return ComponentStatusBlocked("YT client is not available")
 	}
 
+	var roll *stsRollingStatus
 	if getComponentUpdateStrategy(n.ytsaurus, n.GetType(), n.GetShortName()) == ytv1.ComponentUpdateModeTypeRollingUpdate {
-		if status := n.checkLastUpdatedDataNode(ctx, ytClient); status.SyncStatus != SyncStatusReady {
-			return status
+		var err error
+		if roll, err = n.server.getRollingUpdateStatus(ctx); err != nil {
+			return ComponentStatusBlocked("Failed to get rolling update status: %v", err)
+		}
+		if roll == nil {
+			return ComponentStatusBlocked("Waiting for StatefulSet status of %s", n.GetFullName())
+		}
+		// Pods at ordinals >= partition are released; the one at partition was released last.
+		if roll.partition < roll.totalCount {
+			ordinal := int(roll.partition)
+			if status := n.checkLastUpdatedDataNode(ctx, ytClient, roll, ordinal); status.SyncStatus != SyncStatusReady {
+				return status
+			}
+			// The node is back: lift the pending_restart set before its pod was released.
+			// Only the operator's own request is removed, requests of other users are kept.
+			address := n.GetLabeller().GetInstanceAddressPort(ordinal, consts.DataNodeRPCPort)
+			if _, err := ytClient.RemoveMaintenance(ctx, yt.MaintenanceComponentClusterNode, address, &yt.RemoveMaintenanceOptions{
+				Mine: ptr.To(true),
+				Type: ptr.To(yt.MaintenanceTypePendingRestart),
+			}); err != nil {
+				return ComponentStatusBlocked("Failed to remove pending restart of data node %s: %v", address, err)
+			}
 		}
 	}
 
@@ -128,27 +149,31 @@ func (n *DataNode) UpdatePreCheck(ctx context.Context) ComponentStatus {
 		}
 	}
 
+	// Mark the node as pending_restart, so masters count its replicas as temporarily unavailable instead of
+	// replicating and repairing them while it restarts. Masters drop the request on their own
+	// after //sys/@config/node_tracker/pending_restart_lease_timeout.
+	if roll != nil && roll.partition > 0 {
+		address := n.GetLabeller().GetInstanceAddressPort(int(roll.partition-1), consts.DataNodeRPCPort)
+		pendingRestartPath := ypath.Path(consts.ComponentCypressPath(consts.DataNodeType)).Child(address).Attr("pending_restart")
+		var pendingRestart bool
+		if err := ytClient.GetNode(ctx, pendingRestartPath, &pendingRestart, nil); err != nil {
+			return ComponentStatusBlocked("Failed to get pending restart of data node %s: %v", address, err)
+		}
+		if !pendingRestart {
+			comment := fmt.Sprintf("ytsaurus-k8s-operator: rolling update of %s", n.GetFullName())
+			if _, err := ytClient.AddMaintenance(ctx, yt.MaintenanceComponentClusterNode, address, yt.MaintenanceTypePendingRestart, comment, nil); err != nil {
+				return ComponentStatusBlocked("Failed to set pending restart of data node %s: %v", address, err)
+			}
+		}
+	}
+
 	return ComponentStatusReady()
 }
 
-// checkLastUpdatedDataNode verifies the data node released last by the rolling partition
-// (ordinal == partition): its pod must be Ready at the update revision, and the node itself
-// must report online, which it does only after every master cell has acknowledged its
-// full data heartbeat.
-func (n *DataNode) checkLastUpdatedDataNode(ctx context.Context, ytClient yt.Client) ComponentStatus {
-	roll, err := n.server.getRollingUpdateStatus(ctx)
-	if err != nil {
-		return ComponentStatusBlocked("Failed to get rolling update status: %v", err)
-	}
-	if roll == nil {
-		return ComponentStatusBlocked("Waiting for StatefulSet status of %s", n.GetFullName())
-	}
-	if roll.partition >= roll.totalCount {
-		// No pods have been released yet.
-		return ComponentStatusReady()
-	}
-
-	ordinal := int(roll.partition)
+// checkLastUpdatedDataNode verifies the data node at the given ordinal released by the rolling
+// partition: its pod must be Ready at the update revision, and the node itself must report online,
+// which it does only after every master cell has acknowledged its full data heartbeat.
+func (n *DataNode) checkLastUpdatedDataNode(ctx context.Context, ytClient yt.Client, roll *stsRollingStatus, ordinal int) ComponentStatus {
 	podName := fmt.Sprintf("%s-%d", n.GetLabeller().GetServerStatefulSetName(), ordinal)
 	pods, err := n.server.listPods(ctx)
 	if err != nil {
