@@ -227,10 +227,13 @@ func (yqla *YqlAgent) createUpdateScript() ([]string, error) {
 }
 
 func (yqla *YqlAgent) configurePodSpec(podSpec *corev1.PodSpec) error {
+	spec := yqla.ytsaurus.GetResource().Spec.YQLAgents
 	container := &podSpec.Containers[0]
 
-	podSpec.Volumes = append(podSpec.Volumes, yqla.secret.GetTokenVolume(consts.YQLAgentTokenVolumeName))
-	container.VolumeMounts = append(container.VolumeMounts, yqla.secret.GetTokenVolumeMount(consts.YQLAgentTokenVolumeName))
+	if ytconfig.YQLAgentNeedsToken(spec) {
+		podSpec.Volumes = append(podSpec.Volumes, yqla.secret.GetTokenVolume(consts.YQLAgentTokenVolumeName))
+		container.VolumeMounts = append(container.VolumeMounts, yqla.secret.GetTokenVolumeMount(consts.YQLAgentTokenVolumeName))
+	}
 
 	if yqla.execSecret != nil {
 		podSpec.Volumes = append(podSpec.Volumes, yqla.execSecret.GetTokenVolume(consts.YQLExecTokenVolumeName))
@@ -249,7 +252,6 @@ func (yqla *YqlAgent) configurePodSpec(podSpec *corev1.PodSpec) error {
 		corev1.EnvVar{Name: "YT_FORCE_IPV6", Value: forceIPv6},
 	)
 
-	spec := yqla.ytsaurus.GetResource().Spec.YQLAgents
 	for _, mount := range []struct {
 		directory  string
 		volumeName string

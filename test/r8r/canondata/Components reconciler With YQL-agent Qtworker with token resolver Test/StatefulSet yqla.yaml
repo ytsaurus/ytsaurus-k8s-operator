@@ -88,9 +88,6 @@ spec:
           readOnly: true
         - mountPath: /config
           name: config
-        - mountPath: /var/run/secrets/yql-agent-secret
-          name: yql-agent-secret
-          readOnly: true
         - mountPath: /var/run/yql-agent
           name: yql-agent-runtime
         - mountPath: /var/cache/yql-agent-file-storage
@@ -134,9 +131,6 @@ spec:
           readOnly: true
         - mountPath: /config
           name: config
-        - mountPath: /var/run/secrets/yql-agent-secret
-          name: yql-agent-secret
-          readOnly: true
         - mountPath: /var/run/yql-agent
           name: yql-agent-runtime
         - mountPath: /var/cache/yql-agent-file-storage
@@ -182,9 +176,6 @@ spec:
           readOnly: true
         - mountPath: /config
           name: config
-        - mountPath: /var/run/secrets/yql-agent-secret
-          name: yql-agent-secret
-          readOnly: true
         - mountPath: /var/run/yql-agent
           name: yql-agent-runtime
         - mountPath: /var/cache/yql-agent-file-storage
@@ -230,9 +221,6 @@ spec:
           readOnly: true
         - mountPath: /config
           name: config
-        - mountPath: /var/run/secrets/yql-agent-secret
-          name: yql-agent-secret
-          readOnly: true
         - mountPath: /var/run/yql-agent
           name: yql-agent-runtime
         - mountPath: /var/cache/yql-agent-file-storage
@@ -273,9 +261,6 @@ spec:
           readOnly: true
         - mountPath: /config
           name: config
-        - mountPath: /var/run/secrets/yql-agent-secret
-          name: yql-agent-secret
-          readOnly: true
         - mountPath: /var/run/yql-agent
           name: yql-agent-runtime
         - mountPath: /var/cache/yql-agent-file-storage
@@ -350,13 +335,6 @@ spec:
         name: config-template
       - emptyDir: {}
         name: config
-      - name: yql-agent-secret
-        secret:
-          items:
-          - key: YT_TOKEN
-            mode: 256
-            path: token
-          secretName: yt-yql-agent-secret
       - emptyDir: {}
         name: yql-agent-runtime
       - emptyDir: {}
