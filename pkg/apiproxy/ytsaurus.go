@@ -166,7 +166,7 @@ func (c *Ytsaurus) SetUpdatingComponents(canUpdate []ytv1.Component) {
 // ShouldRunPreChecks is status-based and can flip to false after successful execution.
 func (c *Ytsaurus) ShouldRunPreChecks(componentType consts.ComponentType, componentName string) bool {
 	// is RunPreChecks enabled for this component at all?
-	if !c.shouldEnablePreChecksFromSpec(componentType, componentName) {
+	if !c.IsPreChecksEnabled(componentType, componentName) {
 		return false
 	}
 
@@ -182,7 +182,9 @@ func (c *Ytsaurus) ShouldRunPreChecks(componentType consts.ComponentType, compon
 	return true
 }
 
-func (c *Ytsaurus) shouldEnablePreChecksFromSpec(componentType consts.ComponentType, componentName string) bool {
+// IsPreChecksEnabled reports whether RunPreChecks is enabled for the component in the update plan
+// (enabled by default). Unlike ShouldRunPreChecks, it does not depend on pre-checks having completed.
+func (c *Ytsaurus) IsPreChecksEnabled(componentType consts.ComponentType, componentName string) bool {
 	for _, selector := range c.ytsaurus.Spec.UpdatePlan {
 		if selector.Component.Type == componentType &&
 			(selector.Component.Name == "" || selector.Component.Name == componentName) {

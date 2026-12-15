@@ -445,7 +445,24 @@ func handleRollingUpdatingClusterState(
 		return ptr.To(ComponentStatusUpdateStep("rolling started")), nil
 	}
 
+	// Data nodes run pre-checks before every partition step and once more before completion,
+	// so the next pod goes down only after the previously updated one has rejoined the cluster.
+	// Other components run them once, as before.
+	everyStep := cmp.GetType() == consts.DataNodeType
+	var runPreChecks bool
+	if everyStep {
+		// The update plan selects instance groups by their short name.
+		runPreChecks = ytsaurus.IsPreChecksEnabled(cmp.GetType(), cmp.GetShortName())
+	} else {
+		runPreChecks = ytsaurus.ShouldRunPreChecks(cmp.GetType(), cmp.GetFullName())
+	}
+
 	if roll.IsFinished() {
+		if everyStep && runPreChecks && !ytsaurus.IsUpdateStatusConditionTrue(cmp.GetLabeller().GetPodsUpdatedCondition()) {
+			if status, err := runPrechecks(ctx, ytsaurus, cmp); status != nil {
+				return status, err
+			}
+		}
 		setPodsUpdatedCondition(ctx, ytsaurus, cmp)
 		return nil, nil
 	}
@@ -453,7 +470,7 @@ func handleRollingUpdatingClusterState(
 	if wasted := roll.UnavailableOrInProgressReplicas(); wasted >= maxUnavailable {
 		setRollingBudgetExhaustedCondition(ctx, ytsaurus, cmp, maxUnavailable, wasted, roll.partition)
 	} else if roll.partition != 0 {
-		if ytsaurus.ShouldRunPreChecks(cmp.GetType(), cmp.GetFullName()) {
+		if runPreChecks {
 			if status, err := runPrechecks(ctx, ytsaurus, cmp); status != nil {
 				return status, err
 			}
