@@ -41,6 +41,10 @@ controllerManager:
     env:
       # GOMAXPROCS: limits the number of OS threads used by the Go runtime.
       GOMAXPROCS: 1
+      # KUBE_API_QPS: Kubernetes API client QPS (negative values disable rate limiting).
+      # KUBE_API_QPS: 50
+      # KUBE_API_BURST: Kubernetes API client burst size.
+      # KUBE_API_BURST: 100
       # GOGC: 100
       # GOMEMLIMIT: 100MiB
       # YT_LOG_LEVEL: log level for the YTsaurus client library (DEBUG, INFO, WARN, ERROR).

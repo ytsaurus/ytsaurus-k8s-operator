@@ -88,6 +88,23 @@ The following table lists the configurable parameters of the chart and their def
 | `controllerManager.manager.instanceScope` | When `true`, the operator watches only resources whose `ytsaurus.tech/operator-instance` label matches the Helm release name. Enables running multiple operator instances in a single cluster. | `false` |
 | `controllerManager.manager.namespacedScope` | When `true`, the operator watches resources only in its own namespace. | `false` |
 
+#### Kubernetes API rate limiting
+
+By default, the operator preserves controller-runtime's client configuration, which disables client-side rate limiting. To enable it with Helm, set the following values:
+
+```yaml
+controllerManager:
+  manager:
+    env:
+      KUBE_API_QPS: 50
+      KUBE_API_BURST: 100
+```
+
+The values above are examples; choose settings appropriate for your cluster.
+The command-line flags `--kube-api-qps` and `--kube-api-burst` override the corresponding environment variables.
+A negative QPS (for example, `-1`) disables client-side rate limiting. A QPS or burst of `0` selects the corresponding client-go default.
+If neither the flag nor its environment variable is set, the existing setting is preserved.
+
 ### Metrics service
 
 | Parameter | Description | Default |
