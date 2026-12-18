@@ -19,6 +19,8 @@ import (
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/ytconfig"
 )
 
+const queryTrackerInitCompleted = "queryTrackerInitCompleted"
+
 type QueryTracker struct {
 	serverComponent
 
@@ -26,7 +28,6 @@ type QueryTracker struct {
 
 	ytsaurusClient internalYtsaurusClient
 	tabletNodes    []Component
-	initCondition  string
 	initQTState    *InitJob
 	secret         *resources.StringSecret
 }
@@ -63,7 +64,6 @@ func NewQueryTracker(
 		serverComponent: newLocalServerComponent(l, ytsaurus, srv),
 		cfgen:           cfgen,
 		tabletNodes:     tabletNodes,
-		initCondition:   "queryTrackerInitCompleted",
 		ytsaurusClient:  yc,
 		initQTState: NewInitJobForYtsaurus(
 			l,
@@ -193,7 +193,7 @@ func (qt *QueryTracker) setup(ctx context.Context, dry bool) (ComponentStatus, e
 		}
 
 		qt.ytsaurus.SetStatusCondition(metav1.Condition{
-			Type:    qt.initCondition,
+			Type:    queryTrackerInitCompleted,
 			Status:  metav1.ConditionTrue,
 			Reason:  "InitQueryTrackerCompleted",
 			Message: "Init query tracker successfully completed",
@@ -208,10 +208,10 @@ func (qt *QueryTracker) setup(ctx context.Context, dry bool) (ComponentStatus, e
 		return status, err
 	}
 
-	if qt.ytsaurus.IsStatusConditionTrue(qt.initCondition) {
+	if qt.ytsaurus.IsStatusConditionTrue(queryTrackerInitCompleted) {
 		return ComponentStatusReady(), err
 	}
-	return ComponentStatusWaitingFor("setting %s condition", qt.initCondition), err
+	return ComponentStatusWaitingFor("setting %s condition", queryTrackerInitCompleted), err
 }
 
 func (qt *QueryTracker) createUser(ctx context.Context, ytClient yt.Client) (err error) {
