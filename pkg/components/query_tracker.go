@@ -247,6 +247,9 @@ func (qt *QueryTracker) init(ctx context.Context, ytClient yt.Client) (err error
 						"spyt_engine": map[string]interface{}{
 							"default_cluster": qt.labeller.GetClusterName(),
 						},
+						"flyt_engine": map[string]interface{}{
+							"default_cluster": qt.labeller.GetClusterName(),
+						},
 					},
 				},
 			},
