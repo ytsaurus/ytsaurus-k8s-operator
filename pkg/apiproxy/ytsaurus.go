@@ -86,7 +86,11 @@ func (c *Ytsaurus) IsInitializing() bool {
 }
 
 func (c *Ytsaurus) IsReadyToWork() bool {
-	switch c.GetClusterState() {
+	return IsClusterReadyToWork(c.GetClusterState())
+}
+
+func IsClusterReadyToWork(clusterState ytv1.ClusterState) bool {
+	switch clusterState {
 	case ytv1.ClusterStateRunning, ytv1.ClusterStateUpdateBlocked:
 		return true
 	}

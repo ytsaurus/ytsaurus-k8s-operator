@@ -75,6 +75,7 @@ components that need reconciliation, and only then considers updates. While upda
 eligibility is unknown or readiness is still pending, the current state may persist.
 
 `UpdateBlocked` keeps the `ReadyToWork` condition true, just like `Running`.
+CHYT and SPYT releases are initialized in both of these states.
 If some components are allowed by the update plan, the operator updates that subset
 before reporting any remaining blocked work. Maintenance also participates in these
 checks: changing its shutdown setting can require an update or reconfiguration
