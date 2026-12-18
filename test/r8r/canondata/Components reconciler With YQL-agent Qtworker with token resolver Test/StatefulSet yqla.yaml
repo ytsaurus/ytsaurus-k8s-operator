@@ -72,9 +72,12 @@ spec:
           name: rpc
           protocol: TCP
         readinessProbe:
-          httpGet:
-            path: /orchid/service
-            port: metrics
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - ready=$(curl -fsS http://localhost:10019/orchid/yql_agent/ready) &&
+              [ "$ready" = true ]
         resources:
           limits:
             cpu: "4"

@@ -28,6 +28,15 @@ data:
         Value: "production"
       }
     }
+    Fs {
+      AllowedUrls {
+        Pattern: "^yt://test-ytsaurus/.*"
+        Alias: "yt"
+      }
+      AllowedUrls {
+        Pattern: "^(?!yt://test-ytsaurus/).*"
+      }
+    }
     SqlCore {
       ExtendedTranslationFlags {
         Name: "Antlr4"
@@ -190,6 +199,7 @@ data:
                 };
             ];
             "use_qtworker_yql_plugin"=%true;
+            "udf_meta_user"="yql_udf_meta_runner";
             "qtworker_inspector_port"=32391;
             "qtworker_gateways_config_path"="/config/qtworker-gateways.conf";
             "use_token_resolver"=%true;

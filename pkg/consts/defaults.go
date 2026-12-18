@@ -22,6 +22,8 @@ const YtsaurusOperatorUserName = "robot-ytsaurus-k8s-operator"
 
 const YQLAgentUserName = "yql_agent"
 const YQLAgentExecUserName = "yql_agent_exec"
+const YQLUDFUploaderUserName = "yql_udf_uploader"
+const YQLUDFMetaUserName = "yql_udf_meta_runner"
 
 const StartUID = 19500
 

@@ -455,6 +455,9 @@ type YQLAgent struct {
 	// UseQtworkerYQLPlugin enables query execution through the qtworker-backed YQL plugin.
 	UseQtworkerYQLPlugin bool `yson:"use_qtworker_yql_plugin,omitempty"`
 
+	// UDFMetaUser is the service user used for metadata extraction queries.
+	UDFMetaUser string `yson:"udf_meta_user,omitempty"`
+
 	// QtworkerInspectorPort is the inspector port used by the qtworker plugin.
 	QtworkerInspectorPort int `yson:"qtworker_inspector_port,omitempty"`
 

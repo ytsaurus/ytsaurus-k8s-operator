@@ -2,6 +2,7 @@ package ytconfig
 
 import (
 	"path"
+	"regexp"
 
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/consts"
@@ -93,8 +94,18 @@ type YQLFileStorageConfig struct {
 
 // YQLGatewaysConfig describes the subset of NYql.TGatewaysConfig used by qtworker.
 type YQLGatewaysConfig struct {
-	Yt      *YTGatewayConfig `prototext:"Yt"`
-	SqlCore YQLSQLCoreConfig `prototext:"SqlCore"`
+	Yt      *YTGatewayConfig               `prototext:"Yt"`
+	Fs      YQLFileStorageAdditionalConfig `prototext:"Fs"`
+	SqlCore YQLSQLCoreConfig               `prototext:"SqlCore"`
+}
+
+type YQLFileStorageAdditionalConfig struct {
+	AllowedURLs []YQLURLPattern `prototext:"AllowedUrls"`
+}
+
+type YQLURLPattern struct {
+	Pattern string `prototext:"Pattern"`
+	Alias   string `prototext:"Alias,omitempty"`
 }
 
 type YQLSQLCoreConfig struct {
@@ -192,6 +203,7 @@ func (g *Generator) GetQtworkerGatewaysConfig(spec *ytv1.YQLAgentSpec) *YQLGatew
 	if spec == nil {
 		return nil
 	}
+	localYtClusterFileURL := "yt://" + regexp.QuoteMeta(g.ytsaurus.Name) + "/"
 	return &YQLGatewaysConfig{
 		Yt: &YTGatewayConfig{
 			GatewayThreads: 0,
@@ -215,6 +227,12 @@ func (g *Generator) GetQtworkerGatewaysConfig(spec *ytv1.YQLAgentSpec) *YQLGatew
 					Name:  "NativeYtTypeCompatibility",
 					Value: "production",
 				},
+			},
+		},
+		Fs: YQLFileStorageAdditionalConfig{
+			AllowedURLs: []YQLURLPattern{
+				{Pattern: "^" + localYtClusterFileURL + ".*", Alias: "yt"},
+				{Pattern: "^(?!" + localYtClusterFileURL + ").*"},
 			},
 		},
 		SqlCore: YQLSQLCoreConfig{

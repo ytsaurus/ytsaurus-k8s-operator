@@ -11,6 +11,7 @@ import (
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apihelpers"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apiproxy"
@@ -24,16 +25,19 @@ import (
 type YqlAgent struct {
 	serverComponent
 
-	cfgen           *ytconfig.Generator
-	master          Component
-	ytsaurusClient  internalYtsaurusClient
-	initEnvironment *InitJob
-	secret          *resources.StringSecret
-	execSecret      *resources.StringSecret
-	qtworker        *Qtworker
+	cfgen                *ytconfig.Generator
+	master               Component
+	queryTracker         Component
+	ytsaurusClient       internalYtsaurusClient
+	initEnvironment      *InitJob
+	secret               *resources.StringSecret
+	execSecret           *resources.StringSecret
+	qtworker             *Qtworker
+	udfUploadSecret      *resources.StringSecret
+	provisionUdfRegistry *InitJob
 }
 
-func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc internalYtsaurusClient, master Component) *YqlAgent {
+func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc internalYtsaurusClient, master, queryTracker Component) *YqlAgent {
 	l := cfgen.GetComponentLabeller(consts.YqlAgentType, "")
 
 	resource := ytsaurus.GetResource()
@@ -88,6 +92,7 @@ func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc inte
 		serverComponent: newLocalServerComponent(l, ytsaurus, srv),
 		cfgen:           cfgen,
 		master:          master,
+		queryTracker:    queryTracker,
 		ytsaurusClient:  yc,
 		initEnvironment: NewInitJobForYtsaurus(
 			l,
@@ -107,6 +112,10 @@ func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc inte
 	yqlAgent.initEnvironment.AddScript(consts.YQLAgentUpdateScriptName, yqlAgent.createUpdateScript)
 	if spec.Qtworker != nil {
 		yqlAgent.qtworker = newQtworker(spec.Qtworker)
+		if yqlAgent.needsUDFRegistry() {
+			yqlAgent.udfUploadSecret = resources.NewStringSecret(l.GetSidecarSecretName("udf-uploader"), l, ytsaurus)
+			yqlAgent.provisionUdfRegistry = yqlAgent.newUdfRegistryProvisioningJob()
+		}
 	}
 	return yqlAgent
 }
@@ -125,6 +134,8 @@ func (yqla *YqlAgent) Fetch(ctx context.Context) error {
 		yqla.initEnvironment,
 		yqla.secret,
 		yqla.execSecret,
+		yqla.udfUploadSecret,
+		yqla.provisionUdfRegistry,
 	)
 }
 
@@ -156,6 +167,27 @@ func (yqla *YqlAgent) GetCypressPatch() ypatch.PatchSet {
 			),
 		},
 	}
+}
+
+func (yqla *YqlAgent) setup(ctx context.Context, dry bool) (ComponentStatus, error) {
+	if yqla.needsUDFRegistry() && (yqla.queryTracker == nil || !yqla.ytsaurus.IsStatusConditionTrue(queryTrackerInitCompleted)) {
+		return ComponentStatusBlockedBy("query tracker initialization"), nil
+	}
+
+	for _, secret := range []*resources.StringSecret{yqla.secret, yqla.execSecret, yqla.udfUploadSecret} {
+		if secret == nil || !secret.NeedSync(consts.TokenSecretKey, "") {
+			continue
+		}
+		var err error
+		if !dry {
+			yqla.initEnvironment.Restart()
+			secret.Build().StringData = map[string]string{consts.TokenSecretKey: yqla.cfgen.GenerateToken()}
+			err = secret.Sync(ctx)
+		}
+		return ComponentStatusWaitingFor(secret.Name()), err
+	}
+
+	return ComponentStatusReady(), nil
 }
 
 func (yqla *YqlAgent) initUsers() string {
@@ -211,6 +243,7 @@ func (yqla *YqlAgent) createInitScript() ([]string, error) {
 	return JoinTextGenerators(
 		PlainTextGenerator(script...),
 		yqla.scriptDQInit(),
+		yqla.scriptUDFRegistryInit(),
 	)()
 }
 
@@ -223,21 +256,22 @@ func (yqla *YqlAgent) createUpdateScript() ([]string, error) {
 	return JoinTextGenerators(
 		PlainTextGenerator(script...),
 		yqla.scriptDQInit(),
+		yqla.scriptUDFRegistryInit(),
 	)()
 }
 
 func (yqla *YqlAgent) configurePodSpec(podSpec *corev1.PodSpec) error {
 	spec := yqla.ytsaurus.GetResource().Spec.YQLAgents
-	container := &podSpec.Containers[0]
+	yqlaContainer := &podSpec.Containers[0]
 
 	if ytconfig.YQLAgentNeedsToken(spec) {
 		podSpec.Volumes = append(podSpec.Volumes, yqla.secret.GetTokenVolume(consts.YQLAgentTokenVolumeName))
-		container.VolumeMounts = append(container.VolumeMounts, yqla.secret.GetTokenVolumeMount(consts.YQLAgentTokenVolumeName))
+		yqlaContainer.VolumeMounts = append(yqlaContainer.VolumeMounts, yqla.secret.GetTokenVolumeMount(consts.YQLAgentTokenVolumeName))
 	}
 
 	if yqla.execSecret != nil {
 		podSpec.Volumes = append(podSpec.Volumes, yqla.execSecret.GetTokenVolume(consts.YQLExecTokenVolumeName))
-		container.VolumeMounts = append(container.VolumeMounts, yqla.execSecret.GetTokenVolumeMount(consts.YQLExecTokenVolumeName))
+		yqlaContainer.VolumeMounts = append(yqlaContainer.VolumeMounts, yqla.execSecret.GetTokenVolumeMount(consts.YQLExecTokenVolumeName))
 	}
 
 	forceIPv4 := "0"
@@ -247,7 +281,7 @@ func (yqla *YqlAgent) configurePodSpec(podSpec *corev1.PodSpec) error {
 	} else if !yqla.ytsaurus.GetResource().Spec.UseIPv6 && yqla.ytsaurus.GetResource().Spec.UseIPv4 {
 		forceIPv4 = "1"
 	}
-	container.Env = append(container.Env,
+	yqlaContainer.Env = append(yqlaContainer.Env,
 		corev1.EnvVar{Name: "YT_FORCE_IPV4", Value: forceIPv4},
 		corev1.EnvVar{Name: "YT_FORCE_IPV6", Value: forceIPv6},
 	)
@@ -260,18 +294,25 @@ func (yqla *YqlAgent) configurePodSpec(podSpec *corev1.PodSpec) error {
 		{ytconfig.GetYQLAgentFileStoragePath(spec), "yql-agent-file-storage"},
 		{ytconfig.ChooseYQLAgentLoggingPath(spec), "yql-agent-logs"},
 	} {
-		if err := k8sutil.EnsureDirectoryMount(podSpec, container, mount.directory, mount.volumeName); err != nil {
+		if err := k8sutil.EnsureDirectoryMount(podSpec, yqlaContainer, mount.directory, mount.volumeName); err != nil {
 			return err
 		}
 	}
 	for i := range podSpec.InitContainers {
 		if podSpec.InitContainers[i].Name == consts.PrepareLocationsContainerName {
-			podSpec.InitContainers[i].VolumeMounts = slices.Clone(container.VolumeMounts)
+			podSpec.InitContainers[i].VolumeMounts = slices.Clone(yqlaContainer.VolumeMounts)
 		}
 	}
 
 	if yqla.qtworker != nil {
 		yqla.qtworker.configurePodSpec(podSpec)
+
+		// Use more accurate readiness flag for qtworker mode
+		port := ptr.Deref(spec.MonitoringPort, consts.YQLAgentMonitoringPort)
+		check := fmt.Sprintf(`ready=$(curl -fsS http://localhost:%d/orchid/yql_agent/ready) && [ "$ready" = true ]`, port)
+		yqlaContainer.ReadinessProbe.ProbeHandler = corev1.ProbeHandler{
+			Exec: &corev1.ExecAction{Command: []string{"/bin/sh", "-c", check}},
+		}
 	}
 	return nil
 }
@@ -290,6 +331,9 @@ func (yqla *YqlAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, erro
 				return *status, err
 			}
 		case ytv1.UpdateStateWaitingForYqlaUpdate:
+			if status, err := yqla.setup(ctx, dry); err != nil || !status.IsReady() {
+				return status, err
+			}
 			return yqla.initEnvironment.RunUpdateScript(ctx, dry, yqla.ytsaurus, updateState, consts.YQLAgentUpdateScriptName, nil)
 		default:
 			return ComponentStatusReady(), nil
@@ -300,26 +344,8 @@ func (yqla *YqlAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, erro
 		return masterStatus.Blocker(), nil
 	}
 
-	if yqla.secret.NeedSync(consts.TokenSecretKey, "") {
-		if !dry {
-			s := yqla.secret.Build()
-			s.StringData = map[string]string{
-				consts.TokenSecretKey: yqla.cfgen.GenerateToken(),
-			}
-			err = yqla.secret.Sync(ctx)
-		}
-		return ComponentStatusWaitingFor(yqla.secret.Name()), err
-	}
-
-	if yqla.execSecret != nil && yqla.execSecret.NeedSync(consts.TokenSecretKey, "") {
-		if !dry {
-			s := yqla.execSecret.Build()
-			s.StringData = map[string]string{
-				consts.TokenSecretKey: yqla.cfgen.GenerateToken(),
-			}
-			err = yqla.execSecret.Sync(ctx)
-		}
-		return ComponentStatusWaitingFor(yqla.execSecret.Name()), err
+	if status, err := yqla.setup(ctx, dry); err != nil || !status.IsReady() {
+		return status, err
 	}
 
 	if yqla.ytsaurus.IsReadyForInitJobs() && !yqla.initEnvironment.IsCompleted() {
@@ -355,6 +381,13 @@ func (yqla *YqlAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, erro
 		return ComponentStatusReady(), nil
 	}
 
+	if yqla.provisionUdfRegistry != nil && yqla.server.getInstanceCount() > 0 &&
+		yqla.ytsaurus.IsReadyForInitJobs() && !yqla.NeedUpdate().IsNeedUpdate() {
+		if status := yqla.queryTracker.GetStatus(); !status.IsRunning() {
+			return status.Blocker(), nil
+		}
+		return yqla.provisionUdfRegistry.Sync(ctx, dry)
+	}
 	return ComponentStatusReady(), nil
 }
 
