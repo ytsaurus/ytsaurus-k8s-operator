@@ -30,6 +30,9 @@ const (
 	StrawberryContainerName               = "strawberry"
 	HydraPersistenceUploaderContainerName = "hydra-persistence-uploader"
 	TimbertruckContainerName              = "timbertruck"
+	QtworkerMasterContainerName           = "qtworker-master"
+	QtworkerCoreContainerName             = "qtworker-core"
+	QtworkerForkerContainerName           = "qtworker-forker"
 )
 
 const (

@@ -1421,6 +1421,8 @@ _Appears in:_
 | `ImageCache` |  |
 | `JobProxyLogs` |  |
 | `InitJobLogs` |  |
+| `YqlAgentRuntime` |  |
+| `YqlAgentFileStorage` |  |
 
 
 #### LogCompression
@@ -3371,6 +3373,8 @@ _Appears in:_
 | `structuredLoggers` _[StructuredLoggerSpec](#structuredloggerspec) array_ |  |  |  |
 | `affinity` _[Affinity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#affinity-v1-core)_ |  |  |  |
 | `nativeTransport` _[RPCTransportSpec](#rpctransportspec)_ | Component config for native RPC bus transport. |  |  |
+| `qtWorker` _[YQLQtworkerSpec](#yqlqtworkerspec)_ | Run YQL queries using dedicated query worker, which is collocated with YQL agent |  |  |
+| `useTokenResolver` _boolean_ | Resolve query tokens on demand through the agent's local token service. |  |  |
 | `dqEngine` _[YQLDQEngineSpec](#yqldqenginespec)_ | DQ engine settings; omitted by default, which disables DQ execution.<br />Set to \{\} to execute queries using a shared pool of vanilla worker jobs.<br />Use configOverrides to configure parameters not exposed here. |  |  |
 
 
@@ -3417,6 +3421,24 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `name` _string_ | Name of the gateway setting. |  |  |
 | `value` _string_ | Value of the gateway setting, encoded as a string. |  |  |
+
+
+#### YQLQtworkerSpec
+
+
+
+YQLQtworkerSpec configures qtworker.
+For settings not exposed here, use configOverrides to replace
+qtworker-worker.conf or qtworker-fs.conf.
+
+
+
+_Appears in:_
+- [YQLAgentSpec](#yqlagentspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `resources` _object (keys:string, values:[ResourceRequirements](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#resourcerequirements-v1-core))_ | Resource requirements for each role: master, core, or forker.<br />Omitted roles have no requirements. |  |  |
 
 
 #### Ytsaurus

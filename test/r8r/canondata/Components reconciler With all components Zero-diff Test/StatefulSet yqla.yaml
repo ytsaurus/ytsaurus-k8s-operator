@@ -117,6 +117,10 @@ spec:
         - mountPath: /var/run/secrets/yql-agent-exec-secret
           name: yql-agent-exec-secret
           readOnly: true
+        - mountPath: /var/run/yql-agent
+          name: yql-agent-runtime
+        - mountPath: /var/cache/yql-agent-file-storage
+          name: yql-agent-file-storage
       dnsConfig:
         options:
         - name: global-dns-option
@@ -129,7 +133,8 @@ spec:
       - command:
         - bash
         - -xc
-        - 'echo ''Init locations''; mkdir -p /yt/yql-agent-logs; mkdir -p /yt/yql-agent-logs; '
+        - 'echo ''Init locations''; mkdir -p /yt/yql-agent-logs; mkdir -p /yt/yql-agent-logs;
+          mkdir -p /var/run/yql-agent; mkdir -p /var/cache/yql-agent-file-storage; '
         env:
         - name: K8S_POD_NAME
           valueFrom:
@@ -169,6 +174,25 @@ spec:
         - mountPath: /etc/ssl/certs
           name: ca-root-bundle
           readOnly: true
+        - mountPath: /tls/ca_bundle
+          name: ca-bundle
+          readOnly: true
+        - mountPath: /tls/bus_secret
+          name: bus-secret
+          readOnly: true
+        - mountPath: /tls/bus_client_secret
+          name: bus-client-secret
+          readOnly: true
+        - mountPath: /var/run/secrets/yql-agent-secret
+          name: yql-agent-secret
+          readOnly: true
+        - mountPath: /var/run/secrets/yql-agent-exec-secret
+          name: yql-agent-exec-secret
+          readOnly: true
+        - mountPath: /var/run/yql-agent
+          name: yql-agent-runtime
+        - mountPath: /var/cache/yql-agent-file-storage
+          name: yql-agent-file-storage
       - command:
         - bash
         - -xc
@@ -264,6 +288,10 @@ spec:
             mode: 256
             path: token
           secretName: yt-yql-agent-exec-secret
+      - emptyDir: {}
+        name: yql-agent-runtime
+      - emptyDir: {}
+        name: yql-agent-file-storage
   updateStrategy: {}
   volumeClaimTemplates:
   - metadata:
