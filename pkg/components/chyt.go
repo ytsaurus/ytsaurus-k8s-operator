@@ -130,8 +130,8 @@ func (c *Chyt) prepareChPublicJob() {
 func (c *Chyt) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
 
-	if c.ytsaurus.Status.State != ytv1.ClusterStateRunning {
-		return ComponentStatusBlockedBy("ytsaurus is not running"), err
+	if !apiproxy.IsClusterReadyToWork(c.ytsaurus.Status.State) {
+		return ComponentStatusBlockedBy("ytsaurus is not ready to work"), err
 	}
 
 	// Create a user for chyt initialization.

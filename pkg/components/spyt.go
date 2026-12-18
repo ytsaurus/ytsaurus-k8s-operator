@@ -129,8 +129,8 @@ func (s *Spyt) createInitScript() string {
 func (s *Spyt) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
 
-	if s.ytsaurus.Status.State != ytv1.ClusterStateRunning {
-		return ComponentStatusBlockedBy(s.ytsaurus.GetName()), err
+	if !apiproxy.IsClusterReadyToWork(s.ytsaurus.Status.State) {
+		return ComponentStatusBlockedBy("ytsaurus is not ready to work"), err
 	}
 
 	if s.spyt.GetResource().Status.ReleaseStatus == ytv1.SpytReleaseStatusFinished {
