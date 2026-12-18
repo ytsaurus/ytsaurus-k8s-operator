@@ -3427,9 +3427,9 @@ _Appears in:_
 
 
 
-YQLQtworkerSpec configures qtworker.
-For settings not exposed here, use configOverrides to replace
-qtworker-worker.conf or qtworker-fs.conf.
+YQLQtworkerSpec configures dedicated query worker.
+For settings not exposed here, use configOverrides for
+qtworker-worker.conf or qtworker-fs.conf
 
 
 

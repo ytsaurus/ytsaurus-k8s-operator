@@ -14,11 +14,12 @@ const udfRegistryPath = "//sys/yql_agent/udfs"
 const registryProvisionScript = `set -eu -o pipefail
 marker=//sys/yql_agent/udfs/@provisioned
 exists=$(yt exists "$marker")
+provisioned=""
 if [[ "$exists" == true ]]; then
     provisioned=$(yt get "$marker")
-    if [[ "$provisioned" == "\"$YQL_AGENT_IMAGE\"" ]]; then
-        exit 0
-    fi
+fi
+if [[ "$provisioned" == "\"$YQL_AGENT_IMAGE\"" ]]; then
+    exit 0
 fi
 
 shopt -s nullglob
