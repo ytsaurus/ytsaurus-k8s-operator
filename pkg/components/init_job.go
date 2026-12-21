@@ -243,6 +243,7 @@ func (j *InitJob) Build() *batchv1.Job {
 		Template: corev1.PodTemplateSpec{
 			ObjectMeta: j.labeller.GetInitJobObjectMeta(),
 			Spec: corev1.PodSpec{
+				EnableServiceLinks:           ptr.To(false),
 				AutomountServiceAccountToken: ptr.To(false),
 				ImagePullSecrets:             j.commonSpec.ImagePullSecrets,
 				Containers: []corev1.Container{

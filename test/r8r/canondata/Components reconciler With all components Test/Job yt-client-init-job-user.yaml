@@ -87,6 +87,7 @@ spec:
         options:
         - name: instance-dns-option
       dnsPolicy: None
+      enableServiceLinks: false
       imagePullSecrets:
       - name: global-image-pull-secrets
       nodeSelector:

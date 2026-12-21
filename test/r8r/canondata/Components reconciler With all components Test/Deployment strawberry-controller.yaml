@@ -94,6 +94,7 @@ spec:
         - mountPath: /tls/bus_secret
           name: bus-secret
           readOnly: true
+      enableServiceLinks: false
       imagePullSecrets:
       - name: global-image-pull-secrets
       volumes:

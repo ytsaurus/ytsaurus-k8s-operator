@@ -69,6 +69,7 @@ spec:
         - mountPath: /config
           name: init-script
           readOnly: true
+      enableServiceLinks: false
       restartPolicy: OnFailure
       setHostnameAsFQDN: true
       volumes:

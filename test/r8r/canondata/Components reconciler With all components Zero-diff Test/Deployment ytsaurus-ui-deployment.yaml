@@ -99,6 +99,7 @@ spec:
         - mountPath: /etc/ssl/certs
           name: ca-root-bundle
           readOnly: true
+      enableServiceLinks: false
       imagePullSecrets:
       - name: global-image-pull-secrets
       initContainers:
