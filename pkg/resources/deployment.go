@@ -56,6 +56,7 @@ func (d *Deployment) Build() *appsv1.Deployment {
 					Annotations: d.labeller.GetAnnotations(),
 				},
 				Spec: corev1.PodSpec{
+					EnableServiceLinks:           ptr.To(false),
 					AutomountServiceAccountToken: ptr.To(false),
 					ImagePullSecrets:             d.ytsaurus.GetResource().Spec.ImagePullSecrets,
 					Tolerations:                  d.tolerations,

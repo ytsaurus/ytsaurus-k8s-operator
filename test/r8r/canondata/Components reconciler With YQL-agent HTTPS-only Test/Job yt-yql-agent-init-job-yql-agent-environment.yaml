@@ -73,6 +73,7 @@ spec:
         - mountPath: /etc/ssl/certs
           name: ca-root-bundle
           readOnly: true
+      enableServiceLinks: false
       restartPolicy: OnFailure
       setHostnameAsFQDN: true
       volumes:

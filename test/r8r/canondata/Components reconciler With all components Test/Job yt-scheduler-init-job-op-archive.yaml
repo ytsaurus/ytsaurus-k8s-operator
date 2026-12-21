@@ -91,6 +91,7 @@ spec:
         options:
         - name: global-dns-option
       dnsPolicy: ClusterFirst
+      enableServiceLinks: false
       hostNetwork: true
       imagePullSecrets:
       - name: global-image-pull-secrets
