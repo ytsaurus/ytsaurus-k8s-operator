@@ -45,6 +45,7 @@ type InitJob struct {
 
 	initJob *resources.Job
 	configs *ConfigMapBuilder
+	env     []corev1.EnvVar
 	envFrom []corev1.EnvFromSource
 
 	caRootBundle    *resources.CABundle
@@ -253,7 +254,7 @@ func (j *InitJob) Build() *batchv1.Job {
 							"-eux",
 							scriptFilePath,
 						},
-						Env:     getDefaultEnv(),
+						Env:     append(getDefaultEnv(), j.env...),
 						EnvFrom: j.envFrom,
 						VolumeMounts: []corev1.VolumeMount{{
 							Name:      consts.InitScriptVolumeName,

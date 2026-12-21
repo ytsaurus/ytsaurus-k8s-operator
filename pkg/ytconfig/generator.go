@@ -1268,6 +1268,7 @@ func (g *Generator) getYQLAgentConfigImpl(spec *ytv1.YQLAgentSpec) (YQLAgentServ
 	}
 	if spec.Qtworker != nil {
 		c.YQLAgent.UseQtworkerYQLPlugin = true
+		c.YQLAgent.UDFMetaUser = consts.YQLUDFMetaUserName
 		c.YQLAgent.QtworkerInspectorPort = QtworkerInspectorPort
 		c.YQLAgent.QtworkerGatewaysConfigPath = "/config/" + QtworkerGatewaysConfigFile
 	}
