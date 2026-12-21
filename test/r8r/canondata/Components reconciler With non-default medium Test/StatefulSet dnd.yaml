@@ -39,6 +39,7 @@ spec:
         yt_component: test-ytsaurus-yt-data-node
         ytsaurus.tech/cluster-name: test-ytsaurus
     spec:
+      automountServiceAccountToken: false
       containers:
       - command:
         - /usr/bin/ytserver-node

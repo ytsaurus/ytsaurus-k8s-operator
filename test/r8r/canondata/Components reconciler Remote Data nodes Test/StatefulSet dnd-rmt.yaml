@@ -39,6 +39,7 @@ spec:
         yt_component: rmt-yt-data-node
         ytsaurus.tech/cluster-name: rmt
     spec:
+      automountServiceAccountToken: false
       containers:
       - command:
         - /usr/bin/ytserver-node

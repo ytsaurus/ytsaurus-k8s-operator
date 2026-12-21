@@ -622,10 +622,11 @@ func (s *serverImpl) rebuildStatefulSet() *appsv1.StatefulSet {
 
 	podSpec := &statefulSet.Spec.Template.Spec
 	*podSpec = corev1.PodSpec{
-		RuntimeClassName:   ptrDefault(s.instanceSpec.RuntimeClassName, s.commonPodSpec.RuntimeClassName),
-		ImagePullSecrets:   s.commonSpec.ImagePullSecrets,
-		SetHostnameAsFQDN:  ptr.To(ptr.Deref(s.instanceSpec.SetHostnameAsFQDN, ptr.Deref(s.commonPodSpec.SetHostnameAsFQDN, true))),
-		EnableServiceLinks: ptr.To(false),
+		RuntimeClassName:             ptrDefault(s.instanceSpec.RuntimeClassName, s.commonPodSpec.RuntimeClassName),
+		ImagePullSecrets:             s.commonSpec.ImagePullSecrets,
+		SetHostnameAsFQDN:            ptr.To(ptr.Deref(s.instanceSpec.SetHostnameAsFQDN, ptr.Deref(s.commonPodSpec.SetHostnameAsFQDN, true))),
+		EnableServiceLinks:           ptr.To(false),
+		AutomountServiceAccountToken: ptr.To(false),
 
 		TerminationGracePeriodSeconds: ptrDefault(s.instanceSpec.TerminationGracePeriodSeconds, s.commonPodSpec.TerminationGracePeriodSeconds),
 

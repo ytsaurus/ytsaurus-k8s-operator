@@ -54,6 +54,7 @@ spec:
             - matchExpressions:
               - key: instance-affinity
                 operator: Exists
+      automountServiceAccountToken: false
       containers:
       - command:
         - /usr/bin/ytserver-master
