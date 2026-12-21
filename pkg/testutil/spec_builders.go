@@ -912,7 +912,8 @@ func (b *YtsaurusBuilder) CreateOffshoreInstanceSpec(instanceCount int32) ytv1.I
 
 func (b *YtsaurusBuilder) WithStrawberryController() {
 	b.Ytsaurus.Spec.StrawberryController = &ytv1.StrawberryControllerSpec{
-		Image: ptr.To(b.Images.Strawberry),
+		Image:     ptr.To(b.Images.Strawberry),
+		Resources: *defaultNodeResources.DeepCopy(),
 	}
 }
 
@@ -920,6 +921,7 @@ func (b *YtsaurusBuilder) WithUI() {
 	b.Ytsaurus.Spec.UI = &ytv1.UISpec{
 		Image:         ptr.To(b.Images.UI),
 		InstanceCount: 0, // FIXME Add MinReadyInstanceCount
+		Resources:     *defaultNodeResources.DeepCopy(),
 	}
 }
 

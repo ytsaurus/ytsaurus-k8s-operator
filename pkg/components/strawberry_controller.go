@@ -207,10 +207,7 @@ func (c *StrawberryController) prepareInitChytClusterJob() {
 	container.EnvFrom = []corev1.EnvFromSource{c.secret.GetEnvSource()}
 }
 
-func (c *StrawberryController) syncComponents(ctx context.Context) (err error) {
-	service := c.microservice.buildService()
-	service.Spec.Type = "ClusterIP"
-
+func (c *StrawberryController) buildDeployment() {
 	deployment := c.microservice.buildDeployment()
 	volumeMounts := []corev1.VolumeMount{
 		createConfigVolumeMount(),
@@ -238,6 +235,7 @@ func (c *StrawberryController) syncComponents(ctx context.Context) (err error) {
 				},
 			},
 			VolumeMounts: volumeMounts,
+			Resources:    *c.spec.Resources.DeepCopy(),
 		},
 	}
 
@@ -258,6 +256,13 @@ func (c *StrawberryController) syncComponents(ctx context.Context) (err error) {
 
 	c.busServerSecret.AddVolume(&deployment.Spec.Template.Spec)
 	c.busServerSecret.AddVolumeMount(&deployment.Spec.Template.Spec.Containers[0])
+}
+
+func (c *StrawberryController) syncComponents(ctx context.Context) (err error) {
+	service := c.microservice.buildService()
+	service.Spec.Type = "ClusterIP"
+
+	c.buildDeployment()
 
 	return c.microservice.Sync(ctx)
 }

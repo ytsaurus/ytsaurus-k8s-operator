@@ -81,7 +81,13 @@ spec:
           httpGet:
             path: /readyz
             port: 80
-        resources: {}
+        resources:
+          limits:
+            cpu: "1"
+            memory: 2Gi
+          requests:
+            cpu: "0"
+            memory: "0"
         volumeMounts:
         - mountPath: /opt/app/clusters-config.json
           name: config
@@ -122,7 +128,13 @@ spec:
               fieldPath: spec.nodeName
         image: ghcr.io/ytsaurus/ui:stable
         name: prepare-secret
-        resources: {}
+        resources:
+          limits:
+            cpu: "1"
+            memory: 2Gi
+          requests:
+            cpu: "0"
+            memory: "0"
         volumeMounts:
         - mountPath: /opt/app/clusters-config.json
           name: config
