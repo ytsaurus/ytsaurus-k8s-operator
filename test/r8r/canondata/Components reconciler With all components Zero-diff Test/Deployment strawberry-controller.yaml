@@ -40,6 +40,7 @@ spec:
         yt_component: test-ytsaurus-yt-strawberry-controller
         ytsaurus.tech/cluster-name: test-ytsaurus
     spec:
+      automountServiceAccountToken: false
       containers:
       - command:
         - /usr/bin/chyt-controller

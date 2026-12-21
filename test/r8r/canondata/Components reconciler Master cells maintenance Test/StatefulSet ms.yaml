@@ -41,6 +41,7 @@ spec:
         ytsaurus.tech/cell-tag: "1"
         ytsaurus.tech/cluster-name: test-ytsaurus
     spec:
+      automountServiceAccountToken: false
       containers:
       - command:
         - /usr/bin/ytserver-master

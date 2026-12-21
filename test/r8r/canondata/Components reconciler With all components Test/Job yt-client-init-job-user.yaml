@@ -39,6 +39,7 @@ spec:
       name: ytsaurus-init
       namespace: ytsaurus-components
     spec:
+      automountServiceAccountToken: false
       containers:
       - command:
         - /bin/bash

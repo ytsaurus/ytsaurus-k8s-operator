@@ -39,6 +39,7 @@ spec:
         yt_component: rmt-yt-offshore-data-gateway
         ytsaurus.tech/cluster-name: rmt
     spec:
+      automountServiceAccountToken: false
       containers:
       - command:
         - /usr/bin/ytserver-offshore-data-gateway
