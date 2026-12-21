@@ -187,15 +187,17 @@ type FileObjectReference struct {
 type LocationType string
 
 const (
-	LocationTypeChunkStore       LocationType = "ChunkStore"
-	LocationTypeChunkCache       LocationType = "ChunkCache"
-	LocationTypeSlots            LocationType = "Slots"
-	LocationTypeLogs             LocationType = "Logs"
-	LocationTypeMasterChangelogs LocationType = "MasterChangelogs"
-	LocationTypeMasterSnapshots  LocationType = "MasterSnapshots"
-	LocationTypeImageCache       LocationType = "ImageCache"
-	LocationTypeJobProxyLogs     LocationType = "JobProxyLogs"
-	LocationTypeInitJobLogs      LocationType = "InitJobLogs"
+	LocationTypeChunkStore          LocationType = "ChunkStore"
+	LocationTypeChunkCache          LocationType = "ChunkCache"
+	LocationTypeSlots               LocationType = "Slots"
+	LocationTypeLogs                LocationType = "Logs"
+	LocationTypeMasterChangelogs    LocationType = "MasterChangelogs"
+	LocationTypeMasterSnapshots     LocationType = "MasterSnapshots"
+	LocationTypeImageCache          LocationType = "ImageCache"
+	LocationTypeJobProxyLogs        LocationType = "JobProxyLogs"
+	LocationTypeInitJobLogs         LocationType = "InitJobLogs"
+	LocationTypeYqlAgentRuntime     LocationType = "YqlAgentRuntime"
+	LocationTypeYqlAgentFileStorage LocationType = "YqlAgentFileStorage"
 )
 
 type LocationSpec struct {
@@ -913,10 +915,26 @@ type StrawberryControllerSpec struct {
 // YQLAgentSpec configures YQL agents and their optional DQ engine.
 type YQLAgentSpec struct {
 	InstanceSpec `json:",inline"`
+	// Run YQL queries using dedicated query worker, which is collocated with YQL agent
+	// +optional
+	Qtworker *YQLQtworkerSpec `json:"qtWorker,omitempty"`
+	// Resolve query tokens on demand through the agent's local token service.
+	// +optional
+	UseTokenResolver bool `json:"useTokenResolver,omitempty"`
 	// DQ engine settings; omitted by default, which disables DQ execution.
 	// Set to {} to execute queries using a shared pool of vanilla worker jobs.
 	// Use configOverrides to configure parameters not exposed here.
 	DQEngine *YQLDQEngineSpec `json:"dqEngine,omitempty"`
+}
+
+// YQLQtworkerSpec configures dedicated query worker.
+// For settings not exposed here, use configOverrides for
+// qtworker-worker.conf or qtworker-fs.conf
+type YQLQtworkerSpec struct {
+	// Resource requirements for each role: master, core, or forker.
+	// Omitted roles have no requirements.
+	// +optional
+	Resources map[string]corev1.ResourceRequirements `json:"resources,omitempty"`
 }
 
 // YQLDQEngineSpec configures the shared pool of DQ worker jobs.

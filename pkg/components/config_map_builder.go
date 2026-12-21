@@ -22,6 +22,7 @@ import (
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apiproxy"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/consts"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/labeller"
+	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/prototextlight"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/resources"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/ypatch"
 )
@@ -41,6 +42,7 @@ const (
 	ConfigFormatYaml               ConfigFormat = "yaml"
 	ConfigFormatHeader             ConfigFormat = "header"
 	ConfigFormatFooter             ConfigFormat = "footer"
+	ConfigFormatProtoText          ConfigFormat = "proto_text"
 )
 
 type TextGeneratorFunc func() ([]string, error)
@@ -51,11 +53,11 @@ type ConfigGenerator struct {
 	FileName            string
 	ConfigOverridesName string
 	GlobalOverridesName string
+	AllowPostprocessing bool
 	// Format is the desired serialization format for config map.
 	// Note that conversion from YSON to Format (if needed) is performed as a very last
 	// step of config generation pipeline.
-	Format ConfigFormat
-	// Generator must generate config in YSON.
+	Format    ConfigFormat
 	Generator ConfigGeneratorFunc
 }
 
@@ -95,12 +97,21 @@ func TextConfigGenerator(fileName string, generator TextGeneratorFunc) ConfigGen
 	}
 }
 
+func ProtoTextConfigGenerator[T any](fileName string, generator func() *T) ConfigGenerator {
+	return ConfigGenerator{
+		FileName:  fileName,
+		Format:    ConfigFormatProtoText,
+		Generator: func() ([]byte, error) { return prototextlight.Marshal(generator()) },
+	}
+}
+
 func ServerConfigGenerator(l *labeller.Labeller, generator ConfigGeneratorFunc) ConfigGenerator {
 	configName := l.GetServerConfigName()
 	return ConfigGenerator{
 		FileName:            configName + ".yson",
 		ConfigOverridesName: configName,
 		GlobalOverridesName: consts.YtserverAllConfigOverrideName,
+		AllowPostprocessing: true,
 		Format:              ConfigFormatYson,
 		Generator:           generator,
 	}
@@ -142,12 +153,21 @@ func (h *ConfigMapBuilder) AddGenerator(fileName string, format ConfigFormat, ge
 	})
 }
 
-func overrideYsonConfigs(base []byte, overrides []byte, format ConfigFormat) ([]byte, error) {
+func overrideTextConfigs(base []byte, overrides []byte, format ConfigFormat) []byte {
 	switch format {
 	case ConfigFormatHeader:
-		return slices.Concat(overrides, base), nil
+		return slices.Concat(overrides, base)
 	case ConfigFormatFooter:
-		return slices.Concat(base, overrides), nil
+		return slices.Concat(base, overrides)
+	default:
+		return overrides
+	}
+}
+
+func overrideYsonConfigs(base []byte, overrides []byte, format ConfigFormat) ([]byte, error) {
+	switch format {
+	case ConfigFormatHeader, ConfigFormatFooter:
+		return overrideTextConfigs(base, overrides, format), nil
 	}
 
 	config := ypatch.OrderedValue{}
@@ -201,18 +221,25 @@ func (h *ConfigMapBuilder) getConfig(descriptor ConfigGenerator) ([]byte, error)
 			{fmt.Sprintf("%s--%s%s", name, consts.ConfigOverridesFooterPrefix, descriptor.FileName), ConfigFormatFooter},
 		}
 		for _, override := range overrides {
-			if value, ok := h.overridesMap.Data[override.Name]; ok {
-				configWithOverrides, err := overrideYsonConfigs(serializedConfig, []byte(value), override.Format)
-				if err != nil {
-					h.apiProxy.RecordWarning("Failure", fmt.Sprintf("Cannot apply configmap/%s %q override %q: %s",
-						name, descriptor.FileName, override.Name, err))
-					return nil, fmt.Errorf("failed to apply configmap/%s %q override %q: %w",
-						name, descriptor.FileName, override.Name, err)
-				}
-				h.apiProxy.RecordNormal("Override", fmt.Sprintf("Applied configmap/%s %q override %q",
-					name, descriptor.FileName, override.Name))
-				serializedConfig = configWithOverrides
+			value, ok := h.overridesMap.Data[override.Name]
+			if !ok {
+				continue
 			}
+			var configWithOverrides []byte
+			if descriptor.Format == ConfigFormatText || descriptor.Format == ConfigFormatProtoText {
+				configWithOverrides = overrideTextConfigs(serializedConfig, []byte(value), override.Format)
+			} else {
+				configWithOverrides, err = overrideYsonConfigs(serializedConfig, []byte(value), override.Format)
+			}
+			if err != nil {
+				h.apiProxy.RecordWarning("Failure", fmt.Sprintf("Cannot apply configmap/%s %q override %q: %s",
+					name, descriptor.FileName, override.Name, err))
+				return nil, fmt.Errorf("failed to apply configmap/%s %q override %q: %w",
+					name, descriptor.FileName, override.Name, err)
+			}
+			h.apiProxy.RecordNormal("Override", fmt.Sprintf("Applied configmap/%s %q override %q",
+				name, descriptor.FileName, override.Name))
+			serializedConfig = configWithOverrides
 		}
 	}
 

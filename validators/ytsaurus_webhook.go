@@ -872,6 +872,18 @@ func (r *ytsaurusValidator) validateYQLAgents(newYtsaurus *ytv1.Ytsaurus) Result
 	if newYtsaurus.Spec.YQLAgents != nil {
 		path := field.NewPath("spec").Child("yqlAgents")
 		results.Append(r.validateInstanceSpec(newYtsaurus.Spec.YQLAgents.InstanceSpec, &newYtsaurus.Spec.CommonSpec, path))
+		if newYtsaurus.Spec.YQLAgents.Qtworker != nil && newYtsaurus.Spec.YQLAgents.DQEngine != nil {
+			results.Error(field.Forbidden(path.Child("dqEngine"),
+				"DQ is not supported with qtWorker"))
+		}
+		if qtworker := newYtsaurus.Spec.YQLAgents.Qtworker; qtworker != nil {
+			roles := []string{"master", "core", "forker"}
+			for role := range qtworker.Resources {
+				if !slices.Contains(roles, role) {
+					results.Error(field.NotSupported(path.Child("qtWorker", "resources").Key(role), role, roles))
+				}
+			}
+		}
 
 		if newYtsaurus.Spec.QueryTrackers == nil {
 			results.Error(field.Required(field.NewPath("spec").Child("queryTrackers"),

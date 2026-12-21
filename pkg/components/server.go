@@ -390,15 +390,10 @@ func (s *serverImpl) podsImageCorrespondsToSpec() bool {
 			if container.Image != s.image {
 				return false
 			}
-		case consts.HydraPersistenceUploaderContainerName:
+		case consts.HydraPersistenceUploaderContainerName, consts.TimbertruckContainerName,
+			consts.QtworkerMasterContainerName, consts.QtworkerCoreContainerName, consts.QtworkerForkerContainerName:
 			found++
-			requiredImage, ok := s.sidecarImages[consts.HydraPersistenceUploaderContainerName]
-			if !ok || requiredImage != container.Image {
-				return false
-			}
-		case consts.TimbertruckContainerName:
-			found++
-			requiredImage, ok := s.sidecarImages[consts.TimbertruckContainerName]
+			requiredImage, ok := s.sidecarImages[container.Name]
 			if !ok || requiredImage != container.Image {
 				return false
 			}
@@ -584,9 +579,16 @@ func (s *serverImpl) rebuildStatefulSet() *appsv1.StatefulSet {
 	if len(s.configs.generators) < 1 {
 		panic("expected at least one config file")
 	}
-	filename := s.configs.generators[0].FileName
+	serverConfig := s.configs.generators[0].FileName
 
-	configPostprocessingCommand := getConfigPostprocessingCommand(consts.PostprocessConfigScriptName, path.Join(consts.ConfigTemplateMountPoint, filename))
+	configTemplatePaths := make([]string, 0, len(s.configs.generators))
+	for _, generator := range s.configs.generators {
+		if !generator.AllowPostprocessing {
+			continue
+		}
+		configTemplatePaths = append(configTemplatePaths, path.Join(consts.ConfigTemplateMountPoint, generator.FileName))
+	}
+	configPostprocessingCommand := getConfigPostprocessingCommand(consts.PostprocessConfigScriptName, configTemplatePaths...)
 
 	postprocessVolumeMounts := volumeMounts
 	if s.timbertruckDelivery != nil {
@@ -601,7 +603,7 @@ func (s *serverImpl) rebuildStatefulSet() *appsv1.StatefulSet {
 
 	command := make([]string, 0, 3+len(s.instanceSpec.EntrypointWrapper))
 	command = append(command, s.instanceSpec.EntrypointWrapper...)
-	command = append(command, s.binaryPath, "--config", path.Join(consts.ConfigMountPoint, filename))
+	command = append(command, s.binaryPath, "--config", path.Join(consts.ConfigMountPoint, serverConfig))
 
 	// Init containers share resource requests and limits to preserve guaranteed QoS class.
 	initResources := s.instanceSpec.Resources.DeepCopy()

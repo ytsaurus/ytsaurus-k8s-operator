@@ -1,4 +1,87 @@
 data:
+  qtworker-fs.conf: |
+    Path: "/var/cache/yql-agent-file-storage"
+    MaxFiles: 8192
+    MaxSizeMb: 16384
+    Threads: 1
+    RetryCount: 3
+  qtworker-gateways.conf: |
+    Yt {
+      GatewayThreads: 0
+      YtLogLevel: YL_INFO
+      MrJobBin: "/usr/bin/mrjob"
+      YtDebugLogFile: "/var/log/qtworker-yt-debug.log"
+      YtDebugLogSize: 1048576
+      MrJobSystemLibsWithMd5 {
+        File: "/usr/lib/yql/libiconv.so"
+      }
+      MrJobSystemLibsWithMd5 {
+        File: "/usr/lib/yql/liblibidn-dynamic.so"
+      }
+      ClusterMapping {
+        Name: "test-ytsaurus"
+        Cluster: "http-proxies-lb.ytsaurus-components.svc.cluster.local"
+        Default: true
+      }
+      DefaultSettings {
+        Name: "NativeYtTypeCompatibility"
+        Value: "production"
+      }
+    }
+    SqlCore {
+      ExtendedTranslationFlags {
+        Name: "Antlr4"
+      }
+    }
+  qtworker-worker.conf: |
+    ProcessMode: MULTI_PROCESS
+    Qt {
+      SocketDir: "/var/run/yql-agent/ipc"
+      CorePort: 21000
+      CoreTaskPort: 21001
+    }
+    Logging {
+      LogDest {
+        Type: FILE
+        Target: "/var/log/qtworker.log"
+      }
+      LogDest {
+        Type: STDERR
+      }
+      AllComponentsLevel: INFO
+      Format {
+        IsStrict: false
+      }
+    }
+    Inspector {
+      Hosts: "127.0.0.1"
+      Port: 32391
+      MaxInFlight: 7000
+      SendTimeoutSeconds: 60
+      TotalTimeoutSeconds: 120
+      MaxSendRetries: 60
+      RetryIntervalMillis: 1000
+    }
+    Server {
+      Threads: 3
+      MaxInFlight: 7000
+      SendTimeoutSeconds: 60
+      TotalTimeoutSeconds: 120
+    }
+    Executor {
+      Threads: 0
+      QueueMaxSize: 1000
+      QueuePerUserMaxSize: 50
+      LoadUdfsDir: "/usr/lib/yql/trusted_udfs"
+      UdfResolverPath: "/usr/bin/udf_resolver"
+      UdfDependencyStubPath: "/usr/lib/libyql_udf_dep_stub.so"
+      UdfResolverFilterSyscalls: true
+      LogLimit: "50M"
+      TaskProcessTrackDir: "/var/run/yql-agent/tasks"
+      RunDir: "/var/run/yql-agent"
+      MemoryLimitMb: 2048
+    }
+    DisableUnwinding: true
   ytserver-yql-agent.yson: |-
     {
         "address_resolver"={
@@ -83,57 +166,14 @@ data:
                 "cluster_mapping"=[
                     {
                         name="test-ytsaurus";
-                        cluster="https://http-proxies.ytsaurus-components.svc.cluster.local";
+                        cluster="http-proxies.ytsaurus-components.svc.cluster.local";
                         default=%true;
                     };
                 ];
             };
-            "enable_dq"=%true;
-            "dq_gateway_config"={
-                "default_settings"=[
-                    {
-                        name=MemoryLimit;
-                        value="1G";
-                    };
-                    {
-                        name=ChannelBufferSize;
-                        value="33554432";
-                    };
-                ];
-            };
-            "dq_manager_config"={
-                "interconnect_port"=9035;
-                "grpc_port"=9036;
-                "use_ipv4"=%false;
-                "yt_backends"=[
-                    {
-                        "cluster_name"="test-ytsaurus";
-                        "proxy_address"="https://http-proxies-lb.ytsaurus-components.svc.cluster.local";
-                        "jobs_per_operation"=1;
-                        "max_jobs"=1;
-                        "vanilla_job_lite"="/usr/bin/dq_vanilla_job.lite";
-                        "vanilla_job_file"=[
-                            {
-                                name="dq_vanilla_job";
-                                "local_path"="/usr/bin/dq_vanilla_job";
-                            };
-                        ];
-                        "upload_replication_factor"=1;
-                        "token_file"="/var/run/secrets/yql-agent-exec-secret/token";
-                        user="yql_agent_exec";
-                        "cpu_limit"=1;
-                        "worker_capacity"=128;
-                        "memory_limit"=2147483648;
-                        "cache_size"=4294967296;
-                        "use_tmp_fs"=%false;
-                    };
-                ];
-                "yt_coordinator"={
-                    "cluster_name"="test-ytsaurus";
-                    "proxy_address"="https://http-proxies-lb.ytsaurus-components.svc.cluster.local";
-                    "token_file"="/var/run/secrets/yql-agent-secret/token";
-                    user="yql_agent";
-                };
+            "enable_dq"=%false;
+            "file_storage_config"={
+                path="/var/cache/yql-agent-file-storage/plugin";
             };
             "yt_token_path"="/var/run/secrets/yql-agent-secret/token";
             "yql_plugin_shared_library"="/usr/lib/yql/libyqlplugin.so";
@@ -145,10 +185,13 @@ data:
                     file="/usr/lib/yql/liblibidn-dynamic.so";
                 };
             ];
+            "use_qtworker_yql_plugin"=%true;
+            "qtworker_inspector_port"=32391;
+            "qtworker_gateways_config_path"="/config/qtworker-gateways.conf";
             "mr_job_binary"="/usr/bin/mrjob";
             "udf_directory"="/usr/lib/yql";
             "additional_clusters"={
-                "test-ytsaurus"="https://http-proxies.ytsaurus-components.svc.cluster.local";
+                "test-ytsaurus"="http-proxies.ytsaurus-components.svc.cluster.local";
             };
             "default_cluster"="test-ytsaurus";
         };
