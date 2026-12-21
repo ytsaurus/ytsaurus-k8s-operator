@@ -7,6 +7,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"sigs.k8s.io/yaml"
@@ -703,4 +704,23 @@ func getNodeSelectorWithDefault(componentNodeSelector, defaultNodeSelector map[s
 
 func buildUserCredentialsSecretname(username string) string {
 	return fmt.Sprintf("%s-secret", username)
+}
+
+// getInitContainerResources copies component resources for init containers to preserve
+// Guaranteed pod QoS class while avoiding kubelet static CPU manager core leaks.
+func getInitContainerResources(resources corev1.ResourceRequirements) *corev1.ResourceRequirements {
+	initResources := resources.DeepCopy()
+	req, hasReq := initResources.Requests[corev1.ResourceCPU]
+	lim := initResources.Limits[corev1.ResourceCPU]
+
+	// Subtract 0.001 core from round and equal CPU request/limit.
+	// Workaround for: https://github.com/kubernetes/kubernetes/issues/112228
+	if (!hasReq || req.Equal(lim)) && !lim.IsZero() && lim.MilliValue()%1000 == 0 {
+		lim.Sub(*resource.NewMilliQuantity(1, resource.DecimalSI))
+		if hasReq {
+			initResources.Requests[corev1.ResourceCPU] = lim
+		}
+		initResources.Limits[corev1.ResourceCPU] = lim
+	}
+	return initResources
 }

@@ -124,10 +124,8 @@ func (u *UI) createInitScript() string {
 	return strings.Join(script, "\n")
 }
 
-func (u *UI) syncComponents(ctx context.Context) (err error) {
+func (u *UI) buildDeployment() {
 	ytsaurusResource := u.ytsaurus.GetResource()
-	service := u.microservice.buildService()
-	service.Spec.Type = ytsaurusResource.Spec.UI.ServiceType
 
 	volumeMounts := []corev1.VolumeMount{
 		{
@@ -194,6 +192,7 @@ func (u *UI) syncComponents(ctx context.Context) (err error) {
 	env = append(env, getDefaultEnv()...)
 
 	secretsVolumeSize := resource.MustParse("1Mi")
+	initResources := getInitContainerResources(ytsaurusResource.Spec.UI.Resources)
 	deployment := u.microservice.buildDeployment()
 	deployment.Spec.Template.Spec.InitContainers = []corev1.Container{
 		{
@@ -208,6 +207,7 @@ func (u *UI) syncComponents(ctx context.Context) (err error) {
 			},
 			Env:          getDefaultEnv(),
 			VolumeMounts: volumeMounts,
+			Resources:    *initResources.DeepCopy(),
 		},
 	}
 
@@ -233,6 +233,7 @@ func (u *UI) syncComponents(ctx context.Context) (err error) {
 				},
 			},
 			VolumeMounts: volumeMounts,
+			Resources:    *ytsaurusResource.Spec.UI.Resources.DeepCopy(),
 		},
 	}
 
@@ -272,6 +273,14 @@ func (u *UI) syncComponents(ctx context.Context) (err error) {
 		// NOTE: Add standard environment variables only in case CA root bundle.
 		u.caRootBundle.AddContainerEnv(ct)
 	}
+}
+
+func (u *UI) syncComponents(ctx context.Context) (err error) {
+	ytsaurusResource := u.ytsaurus.GetResource()
+	service := u.microservice.buildService()
+	service.Spec.Type = ytsaurusResource.Spec.UI.ServiceType
+
+	u.buildDeployment()
 
 	return u.microservice.Sync(ctx)
 }

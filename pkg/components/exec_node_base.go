@@ -93,7 +93,13 @@ func (n *baseExecNode) doBuildBase() error {
 		// Pour job resources into node container if jobs are not isolated.
 		container := &podSpec.Containers[0]
 
-		addResourceList := func(list, newList corev1.ResourceList) {
+		addResourceList := func(list, newList corev1.ResourceList) corev1.ResourceList {
+			if len(newList) == 0 {
+				return list
+			}
+			if list == nil {
+				list = make(corev1.ResourceList, len(newList))
+			}
 			for name, quantity := range newList {
 				if value, ok := list[name]; ok {
 					value.Add(quantity)
@@ -102,10 +108,11 @@ func (n *baseExecNode) doBuildBase() error {
 					list[name] = quantity.DeepCopy()
 				}
 			}
+			return list
 		}
 
-		addResourceList(container.Resources.Requests, n.spec.JobResources.Requests)
-		addResourceList(container.Resources.Limits, n.spec.JobResources.Limits)
+		container.Resources.Requests = addResourceList(container.Resources.Requests, n.spec.JobResources.Requests)
+		container.Resources.Limits = addResourceList(container.Resources.Limits, n.spec.JobResources.Limits)
 	}
 
 	n.jobHTTPSCertificateSecret.AddVolume(podSpec)

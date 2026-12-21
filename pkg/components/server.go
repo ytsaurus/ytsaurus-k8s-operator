@@ -7,7 +7,6 @@ import (
 	"path"
 	"slices"
 
-	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 
@@ -604,21 +603,7 @@ func (s *serverImpl) rebuildStatefulSet() *appsv1.StatefulSet {
 	command = append(command, s.binaryPath, "--config", path.Join(consts.ConfigMountPoint, filename))
 
 	// Init containers share resource requests and limits to preserve guaranteed QoS class.
-	initResources := s.instanceSpec.Resources.DeepCopy()
-	{
-		req, hasReq := initResources.Requests[corev1.ResourceCPU]
-		lim := initResources.Limits[corev1.ResourceCPU]
-
-		// Subtract 0.001 core from round and equal CPU request/limit.
-		// Workaround for: https://github.com/kubernetes/kubernetes/issues/112228
-		if (!hasReq || req.Equal(lim)) && !lim.IsZero() && lim.MilliValue()%1000 == 0 {
-			lim.Sub(*resource.NewMilliQuantity(1, resource.DecimalSI))
-			if hasReq {
-				initResources.Requests[corev1.ResourceCPU] = lim
-			}
-			initResources.Limits[corev1.ResourceCPU] = lim
-		}
-	}
+	initResources := getInitContainerResources(s.instanceSpec.Resources)
 
 	podSpec := &statefulSet.Spec.Template.Spec
 	*podSpec = corev1.PodSpec{
