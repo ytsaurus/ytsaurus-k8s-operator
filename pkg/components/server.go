@@ -583,6 +583,9 @@ func (s *serverImpl) rebuildStatefulSet() *appsv1.StatefulSet {
 
 	configTemplatePaths := make([]string, 0, len(s.configs.generators))
 	for _, generator := range s.configs.generators {
+		if !generator.AllowPostprocessing {
+			continue
+		}
 		configTemplatePaths = append(configTemplatePaths, path.Join(consts.ConfigTemplateMountPoint, generator.FileName))
 	}
 	configPostprocessingCommand := getConfigPostprocessingCommand(consts.PostprocessConfigScriptName, configTemplatePaths...)

@@ -53,6 +53,7 @@ type ConfigGenerator struct {
 	FileName            string
 	ConfigOverridesName string
 	GlobalOverridesName string
+	AllowPostprocessing bool
 	// Format is the desired serialization format for config map.
 	// Note that conversion from YSON to Format (if needed) is performed as a very last
 	// step of config generation pipeline.
@@ -110,6 +111,7 @@ func ServerConfigGenerator(l *labeller.Labeller, generator ConfigGeneratorFunc) 
 		FileName:            configName + ".yson",
 		ConfigOverridesName: configName,
 		GlobalOverridesName: consts.YtserverAllConfigOverrideName,
+		AllowPostprocessing: true,
 		Format:              ConfigFormatYson,
 		Generator:           generator,
 	}

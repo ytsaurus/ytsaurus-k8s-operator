@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
+	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/prototextlight"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/resources"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/ytconfig"
 	corev1 "k8s.io/api/core/v1"
@@ -24,11 +25,20 @@ func qtworkerRoles() []string {
 	return []string{"master", "core", "forker"}
 }
 
+func qtworkerConfigGenerator[T any](fileName string, generator func() *T) ConfigGenerator {
+	return ConfigGenerator{
+		FileName:            fileName,
+		Format:              ConfigFormatProtoText,
+		Generator:           func() ([]byte, error) { return prototextlight.Marshal(generator()) },
+		AllowPostprocessing: true,
+	}
+}
+
 func qtworkerConfigGenerators(cfgen *ytconfig.Generator, spec *ytv1.YQLAgentSpec) []ConfigGenerator {
 	return []ConfigGenerator{
-		ProtoTextConfigGenerator(ytconfig.QtworkerWorkerConfigFile, func() *ytconfig.YQLWorkerConfig { return cfgen.GetQtworkerWorkerConfig(spec) }),
-		ProtoTextConfigGenerator(ytconfig.QtworkerFSConfigFile, func() *ytconfig.YQLFileStorageConfig { return cfgen.GetQtworkerFSConfig(spec) }),
-		ProtoTextConfigGenerator(ytconfig.QtworkerGatewaysConfigFile, func() *ytconfig.YQLGatewaysConfig { return cfgen.GetQtworkerGatewaysConfig(spec) }),
+		qtworkerConfigGenerator(ytconfig.QtworkerWorkerConfigFile, func() *ytconfig.YQLWorkerConfig { return cfgen.GetQtworkerWorkerConfig(spec) }),
+		qtworkerConfigGenerator(ytconfig.QtworkerFSConfigFile, func() *ytconfig.YQLFileStorageConfig { return cfgen.GetQtworkerFSConfig(spec) }),
+		qtworkerConfigGenerator(ytconfig.QtworkerGatewaysConfigFile, func() *ytconfig.YQLGatewaysConfig { return cfgen.GetQtworkerGatewaysConfig(spec) }),
 	}
 }
 
