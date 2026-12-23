@@ -193,6 +193,9 @@ func (r *YtsaurusReconciler) Sync(ctx context.Context, resource *ytv1.Ytsaurus) 
 			needStatusUpdate = true
 		}
 
+		waitForEvent := false
+		pollSlowly := false
+
 		switch {
 		case cm.status.allReady && cm.status.clusterMaintenance:
 			logger.Info("Ytsaurus cluster is under maintenance")
@@ -200,12 +203,14 @@ func (r *YtsaurusReconciler) Sync(ctx context.Context, resource *ytv1.Ytsaurus) 
 				ytsaurus.RecordNormal("Maintenance", fmt.Sprintf("Ytsaurus cluster is under maintenance, shutdown %v", ytsaurus.GetClusterMaintenance().Shutdown))
 				needStatusUpdate = true
 			}
+			waitForEvent = true
 
 		case cm.status.allReady:
 			logger.Info("Ytsaurus is running and happy")
 			if ytsaurus.SetClusterState(ytv1.ClusterStateRunning) {
 				needStatusUpdate = true
 			}
+			waitForEvent = true
 
 		case !cm.status.allRunning:
 			logger.Info("Ytsaurus needs reconfiguration for some components",
@@ -243,8 +248,14 @@ func (r *YtsaurusReconciler) Sync(ctx context.Context, resource *ytv1.Ytsaurus) 
 			logger.Info("Ytsaurus update is not possible",
 				"condition", ytsaurus.GetStatusCondition(consts.ConditionUpdateIsPossible),
 			)
-			if ytsaurus.IsStatusConditionFalse(consts.ConditionUpdateIsPossible) && ytsaurus.SetClusterState(ytv1.ClusterStateUpdateBlocked) {
+			if (ytsaurus.IsStatusConditionFalse(consts.ConditionUpdateIsPossible) || len(cm.status.canUpdate) == 0) &&
+				ytsaurus.SetClusterState(ytv1.ClusterStateUpdateBlocked) {
 				needStatusUpdate = true
+			}
+			// Keep running cm.Sync (for cypress patch and health checks), but avoid 1s polling
+			// when the update plan blocks all pending updates.
+			if len(cm.status.canUpdate) == 0 {
+				pollSlowly = true
 			}
 
 		case len(cm.status.canUpdate) != 0:
@@ -266,6 +277,11 @@ func (r *YtsaurusReconciler) Sync(ctx context.Context, resource *ytv1.Ytsaurus) 
 			if ytsaurus.SetClusterState(ytv1.ClusterStateUpdateBlocked) {
 				needStatusUpdate = true
 			}
+			// Only YtsaurusClient can be pending when allRunning is true.
+			// Let it finish (e.g. health checks or cypress patch), then wait for a watch event.
+			if len(cm.status.pending) == 0 {
+				waitForEvent = true
+			}
 		}
 
 		// Have passed final check - save status update if needed.
@@ -274,9 +290,17 @@ func (r *YtsaurusReconciler) Sync(ctx context.Context, resource *ytv1.Ytsaurus) 
 			return ctrl.Result{Requeue: true}, err
 		}
 
-		// All done, nothing has changed - do not requeue reconcile.
-		if cm.status.allReady {
+		// All done or blocked by update plan - do not requeue reconcile.
+		if waitForEvent {
 			return ctrl.Result{}, nil
+		}
+
+		if pollSlowly {
+			res, err := cm.Sync(ctx)
+			if err == nil && res.RequeueAfter > 0 && res.RequeueAfter < consts.DefaultClusterStatusPollPeriod {
+				res.RequeueAfter = consts.DefaultClusterStatusPollPeriod
+			}
+			return res, err
 		}
 
 	case ytv1.ClusterStateReconfiguration:

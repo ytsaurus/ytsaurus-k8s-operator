@@ -145,10 +145,14 @@ func (m *microserviceImpl) listPods(ctx context.Context) ([]corev1.Pod, error) {
 }
 
 func (m *microserviceImpl) needSync() bool {
-	configStatus, err := m.configs.needReload()
-	return !m.Exists() ||
-		(m.ytsaurus.IsUpdating() && err == nil && configStatus.IsNeedUpdate()) ||
-		m.deployment.GetReplicas() != m.getInstanceCount()
+	if !m.Exists() || m.deployment.GetReplicas() != m.getInstanceCount() {
+		return true
+	}
+	if m.ytsaurus.IsUpdating() {
+		configStatus, err := m.configs.needReload()
+		return err == nil && configStatus.IsNeedUpdate()
+	}
+	return false
 }
 
 func (m *microserviceImpl) buildDeployment() *appsv1.Deployment {

@@ -3937,25 +3937,6 @@
     namespace: ytsaurus-components
     resourceVersion: "17"
   lastTimestamp: null
-  message: Config clusters-config.json needs creation
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "17"
-  lastTimestamp: null
   message: Applied configmap/yt-client-init-job-user-config "client.yson" override
     "client.yson"
   metadata:
@@ -4057,44 +4038,6 @@
   metadata:
     namespace: ytsaurus-components
   reason: InitJob
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "17"
-  lastTimestamp: null
-  message: Config clusters-config.json needs creation
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "17"
-  lastTimestamp: null
-  message: Config clusters-config.json needs creation
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
   reportingComponent: ytsaurus
   reportingInstance: ""
   source:
@@ -4865,63 +4808,6 @@
   metadata:
     namespace: ytsaurus-components
   reason: InitJob
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "28"
-  lastTimestamp: null
-  message: Config strawberry-controller.yson needs creation
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "28"
-  lastTimestamp: null
-  message: Config strawberry-controller.yson needs creation
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "28"
-  lastTimestamp: null
-  message: Config strawberry-controller.yson needs creation
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
   reportingComponent: ytsaurus
   reportingInstance: ""
   source:
