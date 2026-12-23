@@ -132,7 +132,7 @@ var _ = Describe("YtsaurusReconciler update blocked", func() {
 				break
 			}
 		}
-		Expect(reachedRunning).To(BeTrue(), "cluster should reach Running and stop requeueing")
+		Expect(reachedRunning).To(BeTrueBecause("cluster should reach Running and stop requeueing"))
 
 		var current ytv1.Ytsaurus
 		Expect(k8sClient.Get(ctx, req.NamespacedName, &current)).To(Succeed())
@@ -173,7 +173,7 @@ var _ = Describe("YtsaurusReconciler update blocked", func() {
 		Expect(current.Status.State).To(Equal(ytv1.ClusterStateUpdateBlocked))
 		Expect(current.Status.ObservedGeneration).To(Equal(int64(2)))
 		Expect(current.Status.UpdateStatus.BlockedComponentsSummary).To(Equal("{ms}"))
-		Expect(meta.IsStatusConditionTrue(current.Status.Conditions, consts.ConditionUpdateIsPossible)).To(BeTrue())
+		Expect(meta.IsStatusConditionTrue(current.Status.Conditions, consts.ConditionUpdateIsPossible)).To(BeTrueBecause("%s should be true", consts.ConditionUpdateIsPossible))
 
 		// Re-running reconcile (e.g. on an unrelated event) does not requeue or emit new events.
 		_ = drainEvents()
@@ -236,7 +236,7 @@ var _ = Describe("YtsaurusReconciler update blocked", func() {
 			Expect(res).To(Equal(ctrl.Result{RequeueAfter: consts.DefaultClusterStatusPollPeriod}))
 
 			Expect(k8sClient.Get(ctx, req.NamespacedName, &current)).To(Succeed())
-			Expect(meta.IsStatusConditionTrue(current.Status.Conditions, consts.ConditionUpdateIsPossible)).To(BeTrue())
+			Expect(meta.IsStatusConditionTrue(current.Status.Conditions, consts.ConditionUpdateIsPossible)).To(BeTrueBecause("%s should be true", consts.ConditionUpdateIsPossible))
 
 			// Once health check recovered and cypress patch is applied, reconcile stops requeueing.
 			res, err = reconciler.Reconcile(ctx, req)
