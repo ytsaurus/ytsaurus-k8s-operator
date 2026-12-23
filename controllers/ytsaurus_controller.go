@@ -74,8 +74,9 @@ func (r *YtsaurusReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	}
 
 	if !ptr.Deref(ytsaurus.Spec.IsManaged, true) || r.ShouldIgnoreResource(ctx, &ytsaurus) {
+		// Changing spec or operator instance label triggers watch event, no need to poll.
 		logger.Info("Ytsaurus cluster is not managed by controller, do nothing")
-		return ctrl.Result{RequeueAfter: consts.DefaultClusterStatusPollPeriod}, nil
+		return ctrl.Result{}, nil
 	}
 
 	if err := validators.ValidateVersionConstraint(ytsaurus.Spec.RequiresOperatorVersion); err != nil {
