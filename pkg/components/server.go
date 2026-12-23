@@ -380,6 +380,10 @@ func (s *serverImpl) Sync(ctx context.Context) error {
 	if s.isUpdateBlocked() {
 		return s.syncBlocked(ctx)
 	}
+	// Check before changing anything: pods must not start with config of other resource.
+	if err := s.configs.checkOverwrite(); err != nil {
+		return err
+	}
 	cm, err := s.configs.Build()
 	if err != nil {
 		return err
