@@ -346,7 +346,30 @@ func (h *ConfigMapBuilder) Sync(ctx context.Context) error {
 	if h.Exists() && !status.IsNeedUpdate() {
 		return nil
 	}
+	if err := h.checkOverwrite(); err != nil {
+		return err
+	}
 	return h.configMap.Sync(ctx)
+}
+
+// checkOverwrite returns error if sync is going to replace content of configmap controlled by other resource.
+// Resources with equal generated names could share configmap only while they generate the same content,
+// otherwise they would overwrite each other endlessly.
+func (h *ConfigMapBuilder) checkOverwrite() error {
+	if h == nil || !h.Exists() {
+		return nil
+	}
+	owner := h.apiProxy.GetForeignController(h.configMap.OldObject())
+	if owner == nil {
+		return nil
+	}
+	if status, err := h.needReload(); err != nil || !status.IsNeedUpdate() {
+		return err
+	}
+	err := fmt.Errorf("configmap/%s with different content is already controlled by %s/%s, use unique spec.name for each resource",
+		h.GetConfigMapName(), owner.Kind, owner.Name)
+	h.apiProxy.RecordWarning("Conflict", err.Error())
+	return err
 }
 
 func (h *ConfigMapBuilder) Fetch(ctx context.Context) error {

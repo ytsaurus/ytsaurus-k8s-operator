@@ -20,6 +20,8 @@ import (
 	"context"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -98,6 +100,9 @@ func (r *OffshoreDataGatewaysReconciler) SetupWithManager(mgr ctrl.Manager) erro
 	return ctrl.NewControllerManagedBy(mgr).
 		WithLogConstructor(r.LogConstructor).
 		For(&ytv1.OffshoreDataGateways{}).
+		Owns(&appsv1.StatefulSet{}).
+		Owns(&corev1.ConfigMap{}).
+		Owns(&corev1.Service{}).
 		Watches(
 			&ytv1.RemoteYtsaurus{},
 			handler.EnqueueRequestsFromMapFunc(r.findRemoteGatewaysForRemoteYtsaurus),

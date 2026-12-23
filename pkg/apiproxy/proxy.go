@@ -30,6 +30,7 @@ type ControllerObject interface {
 	SetStatusConditions(conditions []metav1.Condition)
 }
 
+//nolint:interfacebloat //this is ok
 type APIProxy interface {
 	Client() client.Client
 
@@ -41,6 +42,9 @@ type APIProxy interface {
 
 	// IsObjectUpdated returns true if annotation of managed object is equal to generation of owner object.
 	IsObjectUpdated(obj client.Object) bool
+
+	// GetForeignController returns controller reference if object is controlled by some other resource.
+	GetForeignController(obj client.Object) *metav1.OwnerReference
 
 	SyncObject(ctx context.Context, oldObj, newObj client.Object) error
 	DeleteObject(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error
@@ -128,6 +132,14 @@ func (c *apiProxy) RecordNormal(reason, message string) {
 
 func (c *apiProxy) IsObjectUpdated(obj client.Object) bool {
 	return obj.GetAnnotations()[consts.ObservedGenerationAnnotationName] == fmt.Sprintf("%d", c.object.GetGeneration())
+}
+
+func (c *apiProxy) GetForeignController(obj client.Object) *metav1.OwnerReference {
+	owner := metav1.GetControllerOf(obj)
+	if owner == nil || owner.UID == c.object.GetUID() {
+		return nil
+	}
+	return owner
 }
 
 func (c *apiProxy) SyncObject(ctx context.Context, oldObj, newObj client.Object) error {

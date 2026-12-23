@@ -246,7 +246,9 @@ func (n *baseExecNode) addCRIServiceSidecar(cri *ytconfig.CRIConfigGenerator, po
 func (n *baseExecNode) doSyncBase(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
 	if !dry {
-		err = resources.Sync(ctx, n.server, n.sidecarConfig)
+		if err = n.sidecarConfig.checkOverwrite(); err == nil {
+			err = resources.Sync(ctx, n.server, n.sidecarConfig)
+		}
 	}
 	return ComponentStatusWaitingFor("components"), err
 }
