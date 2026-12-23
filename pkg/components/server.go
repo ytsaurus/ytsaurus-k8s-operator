@@ -54,6 +54,7 @@ type serverImpl struct {
 	sidecarImages map[string]string
 	labeller      *labeller.Labeller
 	proxy         apiproxy.APIProxy
+	ytsaurus      *apiproxy.Ytsaurus
 
 	commonSpec    *ytv1.CommonSpec
 	commonPodSpec *ytv1.PodSpec
@@ -238,7 +239,9 @@ func newServerConfigured(
 		)
 	}
 
+	ytsaurus, _ := proxy.(*apiproxy.Ytsaurus)
 	return &serverImpl{
+		ytsaurus:                ytsaurus,
 		labeller:                l,
 		image:                   image,
 		configs:                 configs,
@@ -346,7 +349,37 @@ func (s *serverImpl) needSync(updating bool) bool {
 		s.statefulSet.GetReplicas() != s.getInstanceCount()
 }
 
+func (s *serverImpl) isUpdateBlocked() bool {
+	if s.ytsaurus == nil || s.ytsaurus.IsInitializing() || s.ytsaurus.IsUpdating() || !s.statefulSet.Exists() || !s.configs.Exists() {
+		return false
+	}
+	if !s.podsImageCorrespondsToSpec() {
+		return true
+	}
+	status, err := s.configs.needReload()
+	return err == nil && status.IsNeedUpdate()
+}
+
+func (s *serverImpl) syncBlocked(ctx context.Context) error {
+	if s.timbertruckConfigs != nil {
+		if _, err := s.timbertruckConfigs.Build(); err != nil {
+			return err
+		}
+	}
+	_ = s.headlessService.Build()
+	_ = s.monitoringService.Build()
+	old := s.statefulSet.OldObject().DeepCopy()
+	ss := s.statefulSet.Build()
+	ss.ObjectMeta.Annotations = old.Annotations
+	ss.Spec = old.Spec
+	ss.Spec.Replicas = ptr.To(s.getInstanceCount())
+	return resources.Sync(ctx, s.statefulSet, s.timbertruckConfigs, s.headlessService, s.monitoringService)
+}
+
 func (s *serverImpl) Sync(ctx context.Context) error {
+	if s.isUpdateBlocked() {
+		return s.syncBlocked(ctx)
+	}
 	cm, err := s.configs.Build()
 	if err != nil {
 		return err

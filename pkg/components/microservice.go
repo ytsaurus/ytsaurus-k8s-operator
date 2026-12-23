@@ -101,7 +101,27 @@ func newMicroservice(
 	}
 }
 
+func (m *microserviceImpl) isUpdateBlocked() bool {
+	if m.ytsaurus.IsInitializing() || m.ytsaurus.IsUpdating() || !m.deployment.Exists() || !m.configs.Exists() {
+		return false
+	}
+	if !m.podsImageCorrespondsToSpec() {
+		return true
+	}
+	status, err := m.configs.needReload()
+	return err == nil && status.IsNeedUpdate()
+}
+
 func (m *microserviceImpl) Sync(ctx context.Context) error {
+	if m.isUpdateBlocked() {
+		_ = m.buildService()
+		old := m.deployment.OldObject().DeepCopy()
+		d := m.deployment.Build()
+		d.ObjectMeta.Annotations = old.Annotations
+		d.Spec = old.Spec
+		d.Spec.Replicas = ptr.To(m.getInstanceCount())
+		return resources.Sync(ctx, m.deployment, m.service)
+	}
 	cm, err := m.configs.Build()
 	if err != nil {
 		return err
@@ -145,10 +165,14 @@ func (m *microserviceImpl) listPods(ctx context.Context) ([]corev1.Pod, error) {
 }
 
 func (m *microserviceImpl) needSync() bool {
-	configStatus, err := m.configs.needReload()
-	return !m.Exists() ||
-		(m.ytsaurus.IsUpdating() && err == nil && configStatus.IsNeedUpdate()) ||
-		m.deployment.GetReplicas() != m.getInstanceCount()
+	if !m.Exists() || m.deployment.GetReplicas() != m.getInstanceCount() {
+		return true
+	}
+	if m.ytsaurus.IsUpdating() {
+		configStatus, err := m.configs.needReload()
+		return err == nil && configStatus.IsNeedUpdate()
+	}
+	return false
 }
 
 func (m *microserviceImpl) buildDeployment() *appsv1.Deployment {
