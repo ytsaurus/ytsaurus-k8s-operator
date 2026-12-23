@@ -168,9 +168,9 @@ func TestExecNodeUnisolatedJobResources(t *testing.T) {
 			originalNodeRes := execSpec.Resources.DeepCopy()
 			originalJobRes := execSpec.JobResources.DeepCopy()
 
-			cfgen := ytconfig.NewLocalNodeGenerator(&ytsaurus, ytsaurus.Name, "cluster.local")
 			proxy := apiproxy.NewYtsaurus(&ytsaurus, nil, nil, nil)
-			en := NewExecNode(cfgen, proxy, nil, execSpec, nil)
+			cfgen := ytconfig.NewLocalNodeGenerator(proxy.Cluster, ytsaurus.Name, "cluster.local")
+			en := NewExecNode(cfgen, proxy, nil, &execSpec, nil)
 
 			require.NoError(t, en.doBuildBase())
 

@@ -10,6 +10,7 @@ import (
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apiproxy"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/testutil"
+	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/ytcluster"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/ytconfig"
 )
 
@@ -30,7 +31,7 @@ func TestChytSyncClusterState(t *testing.T) {
 			ytsaurus := testutil.BuildMinimalYtsaurus("test", "test-ytsaurus")
 			ytsaurus.Status.State = tt.state
 			resource := &ytv1.Chyt{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "chyt"}}
-			cfgen := ytconfig.NewLocalNodeGenerator(&ytsaurus, resource.Name, "cluster.local")
+			cfgen := ytconfig.NewLocalNodeGenerator(ytcluster.NewCluster(&ytsaurus), resource.Name, "cluster.local")
 			chyt := NewChyt(cfgen, apiproxy.NewChyt(resource, nil, nil, nil), &ytsaurus)
 
 			status, err := chyt.Sync(t.Context(), true)

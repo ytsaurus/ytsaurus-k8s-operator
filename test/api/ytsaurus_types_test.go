@@ -28,7 +28,7 @@ var testSpec = ytv1.YtsaurusSpec{
 		UseIPv6:   true,
 		UseIPv4:   false,
 	},
-	PrimaryMasters: ytv1.MastersSpec{
+	PrimaryMasters: ytv1.PrimaryMastersSpec{
 		InstanceSpec: ytv1.InstanceSpec{
 			PodSpec: ytv1.PodSpec{
 				Tolerations: []corev1.Toleration{

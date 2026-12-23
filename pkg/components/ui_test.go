@@ -83,8 +83,8 @@ func TestUIBuildDeploymentResources(t *testing.T) {
 			}
 			originalResources := ytsaurus.Spec.UI.Resources.DeepCopy()
 
-			cfgen := ytconfig.NewGenerator(&ytsaurus, "cluster.local")
 			proxy := apiproxy.NewYtsaurus(&ytsaurus, nil, nil, nil)
+			cfgen := ytconfig.NewGenerator(proxy.Cluster, "cluster.local")
 			ui := NewUI(cfgen, proxy, nil)
 			ui.buildDeployment()
 

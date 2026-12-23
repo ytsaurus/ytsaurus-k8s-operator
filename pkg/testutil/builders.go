@@ -30,7 +30,7 @@ func BuildMinimalYtsaurus(namespace, name string) ytv1.Ytsaurus {
 					InstanceCount: 3,
 				},
 			},
-			PrimaryMasters: ytv1.MastersSpec{
+			PrimaryMasters: ytv1.PrimaryMastersSpec{
 				InstanceSpec: ytv1.InstanceSpec{
 					InstanceCount: 3,
 					Locations: []ytv1.LocationSpec{
