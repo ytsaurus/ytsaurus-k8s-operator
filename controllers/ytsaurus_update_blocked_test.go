@@ -7,6 +7,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -94,6 +95,9 @@ var _ = Describe("YtsaurusReconciler update blocked", func() {
 		ytsaurus.Spec.Discovery.MinReadyInstanceCount = ptr.To(int32(0))
 		ytsaurus.Spec.HTTPProxies[0].MinReadyInstanceCount = ptr.To(int32(0))
 		ytsaurus.Spec.DataNodes[0].MinReadyInstanceCount = ptr.To(int32(0))
+		// NOTE: UI has no MinReadyInstanceCount and fake client does not create pods.
+		ytsaurus.Spec.UIImage = "test-ui-image"
+		ytsaurus.Spec.UI = &ytv1.UISpec{InstanceCount: 0}
 
 		k8sClient = fake.NewClientBuilder().
 			WithScheme(scheme).
@@ -301,5 +305,141 @@ var _ = Describe("YtsaurusReconciler update blocked", func() {
 
 		Expect(k8sClient.Get(ctx, req.NamespacedName, current)).To(Succeed())
 		Expect(current.Status.State).To(Equal(ytv1.ClusterStateUpdating))
+	})
+
+	Context("when update of data nodes and UI is blocked by updatePlan", func() {
+		const (
+			dataNodeStatefulSetName = "dnd-dn-1"
+			dataNodeConfigMapName   = "yt-data-node-dn-1-config"
+			uiDeploymentName        = "ytsaurus-ui-deployment"
+			uiConfigMapName         = "yt-ui-config"
+			uiSecretName            = "yt-ui-secret"
+			uiInitJobName           = "yt-ui-init-job-default"
+			uiInitJobConfigMapName  = "yt-ui-init-job-default-config"
+		)
+
+		var (
+			dataNodeStatefulSet appsv1.StatefulSet
+			dataNodeConfigMap   corev1.ConfigMap
+			uiDeployment        appsv1.Deployment
+			uiConfigMap         corev1.ConfigMap
+		)
+
+		getObject := func(name string, obj client.Object) {
+			GinkgoHelper()
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, obj)).To(Succeed())
+		}
+
+		expectUpdateBlocked := func() {
+			GinkgoHelper()
+			var res ctrl.Result
+			for range 20 {
+				completeAllJobs(ctx, k8sClient, namespace)
+				var err error
+				res, err = reconciler.Reconcile(ctx, req)
+				Expect(err).NotTo(HaveOccurred())
+				if res == (ctrl.Result{}) {
+					break
+				}
+			}
+			Expect(res).To(Equal(ctrl.Result{}), "should stop requeueing")
+
+			var current ytv1.Ytsaurus
+			getObject(ytsaurusName, &current)
+			Expect(current.Status.State).To(Equal(ytv1.ClusterStateUpdateBlocked))
+			Expect(current.Status.UpdateStatus.BlockedComponentsSummary).To(Equal("{dnd-dn-1 ui}"))
+		}
+
+		expectUpdateNotApplied := func(dataNodeReplicas, uiReplicas int32) {
+			GinkgoHelper()
+
+			var statefulSet appsv1.StatefulSet
+			getObject(dataNodeStatefulSetName, &statefulSet)
+			Expect(statefulSet.Spec.Replicas).To(HaveValue(Equal(dataNodeReplicas)))
+			Expect(statefulSet.Spec.Template).To(Equal(dataNodeStatefulSet.Spec.Template))
+
+			var deployment appsv1.Deployment
+			getObject(uiDeploymentName, &deployment)
+			Expect(deployment.Spec.Replicas).To(HaveValue(Equal(uiReplicas)))
+			Expect(deployment.Spec.Template).To(Equal(uiDeployment.Spec.Template))
+
+			var configMap corev1.ConfigMap
+			getObject(dataNodeConfigMapName, &configMap)
+			Expect(configMap.Data).To(Equal(dataNodeConfigMap.Data))
+			configMap = corev1.ConfigMap{}
+			getObject(uiConfigMapName, &configMap)
+			Expect(configMap.Data).To(Equal(uiConfigMap.Data))
+		}
+
+		BeforeEach(func() {
+			dataNodeStatefulSet = appsv1.StatefulSet{}
+			dataNodeConfigMap = corev1.ConfigMap{}
+			uiDeployment = appsv1.Deployment{}
+			uiConfigMap = corev1.ConfigMap{}
+			getObject(dataNodeStatefulSetName, &dataNodeStatefulSet)
+			getObject(dataNodeConfigMapName, &dataNodeConfigMap)
+			getObject(uiDeploymentName, &uiDeployment)
+			getObject(uiConfigMapName, &uiConfigMap)
+
+			var overrides corev1.ConfigMap
+			getObject(overridesName, &overrides)
+			overrides.Data = map[string]string{
+				"ytserver-data-node.yson": "{test_key = 1}",
+				"clusters-config.json":    "{test_key = 1}",
+			}
+			Expect(k8sClient.Update(ctx, &overrides)).To(Succeed())
+
+			var yt ytv1.Ytsaurus
+			getObject(ytsaurusName, &yt)
+			yt.Spec.DataNodes[0].Image = ptr.To(yt.Spec.CoreImage + "-updated")
+			yt.Spec.UI.Image = ptr.To(yt.Spec.UIImage + "-updated")
+			yt.Spec.UpdatePlan = []ytv1.ComponentUpdateSelector{{Class: consts.ComponentClassNothing}}
+			yt.Generation = 2
+			Expect(k8sClient.Update(ctx, &yt)).To(Succeed())
+
+			expectUpdateBlocked()
+			expectUpdateNotApplied(5, 0)
+		})
+
+		DescribeTable("restores deleted UI resources",
+			func(name string, obj client.Object) {
+				getObject(name, obj)
+				Expect(k8sClient.Delete(ctx, obj)).To(Succeed())
+
+				expectUpdateBlocked()
+				getObject(name, obj)
+				expectUpdateNotApplied(5, 0)
+			},
+			Entry("secret", uiSecretName, &corev1.Secret{}),
+			Entry("init job", uiInitJobName, &batchv1.Job{}),
+			Entry("init job config", uiInitJobConfigMapName, &corev1.ConfigMap{}),
+		)
+
+		It("restores only replicas of manually scaled resources", func() {
+			var statefulSet appsv1.StatefulSet
+			getObject(dataNodeStatefulSetName, &statefulSet)
+			statefulSet.Spec.Replicas = ptr.To(int32(1))
+			Expect(k8sClient.Update(ctx, &statefulSet)).To(Succeed())
+
+			var deployment appsv1.Deployment
+			getObject(uiDeploymentName, &deployment)
+			deployment.Spec.Replicas = ptr.To(int32(3))
+			Expect(k8sClient.Update(ctx, &deployment)).To(Succeed())
+
+			expectUpdateBlocked()
+			expectUpdateNotApplied(5, 0)
+		})
+
+		It("applies only replicas when instanceCount is changed", func() {
+			var yt ytv1.Ytsaurus
+			getObject(ytsaurusName, &yt)
+			yt.Spec.DataNodes[0].InstanceCount = 7
+			yt.Spec.UI.InstanceCount = 2
+			yt.Generation = 3
+			Expect(k8sClient.Update(ctx, &yt)).To(Succeed())
+
+			expectUpdateBlocked()
+			expectUpdateNotApplied(7, 2)
+		})
 	})
 })
