@@ -66,6 +66,12 @@ func (r *RemoteDataNodesReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		// on deleted requests.
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+
+	// Changing operator instance label triggers watch event, no need to poll.
+	if r.ShouldIgnoreResource(ctx, &nodes) {
+		return ctrl.Result{}, nil
+	}
+
 	var remoteYtsaurus ytv1.RemoteYtsaurus
 	ytsaurusName := types.NamespacedName{Name: nodes.Spec.RemoteClusterSpec.Name, Namespace: req.Namespace}
 	if err := r.Get(ctx, ytsaurusName, &remoteYtsaurus); err != nil {

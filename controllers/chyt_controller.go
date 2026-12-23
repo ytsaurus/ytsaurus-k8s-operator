@@ -23,11 +23,15 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/types"
 
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
 )
@@ -62,6 +66,11 @@ func (r *ChytReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
+	// Changing operator instance label triggers watch event, no need to poll.
+	if r.ShouldIgnoreResource(ctx, &chyt) {
+		return ctrl.Result{}, nil
+	}
+
 	var ytsaurus ytv1.Ytsaurus
 	ytsaurusName := types.NamespacedName{Name: chyt.Spec.Ytsaurus.Name, Namespace: req.Namespace}
 	if err := r.Get(ctx, ytsaurusName, &ytsaurus); err != nil {
@@ -76,10 +85,49 @@ func (r *ChytReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *ChytReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	// See https://book.kubebuilder.io/reference/watching-resources/externally-managed for the reference implementation
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &ytv1.Chyt{}, ytsaurusField, func(rawObj client.Object) []string {
+		chyt := rawObj.(*ytv1.Chyt)
+		if chyt.Spec.Ytsaurus == nil {
+			return nil
+		}
+		return []string{chyt.Spec.Ytsaurus.Name}
+	}); err != nil {
+		return err
+	}
+
 	return ctrl.NewControllerManagedBy(mgr).
 		WithLogConstructor(r.LogConstructor).
 		For(&ytv1.Chyt{}).
 		Owns(&batchv1.Job{}).
 		Owns(&corev1.Secret{}).
+		Watches(
+			&ytv1.Ytsaurus{},
+			handler.EnqueueRequestsFromMapFunc(r.findChytForYtsaurus),
+			builder.WithPredicates(ytsaurusReadyToWorkPredicate()),
+		).
 		Complete(r)
+}
+
+func (r *ChytReconciler) findChytForYtsaurus(ctx context.Context, ytsaurus client.Object) []reconcile.Request {
+	attachedChyts := &ytv1.ChytList{}
+	listOps := &client.ListOptions{
+		FieldSelector: fields.OneTermEqualSelector(ytsaurusField, ytsaurus.GetName()),
+		Namespace:     ytsaurus.GetNamespace(),
+	}
+	if err := r.List(ctx, attachedChyts, listOps); err != nil {
+		log.FromContext(ctx).Error(err, "unable to list Chyt for ytsaurus")
+		return nil
+	}
+
+	var requests []reconcile.Request
+	for _, item := range attachedChyts.Items {
+		if item.Status.ReleaseStatus == ytv1.ChytReleaseStatusFinished {
+			continue
+		}
+		requests = append(requests, reconcile.Request{
+			NamespacedName: client.ObjectKeyFromObject(&item),
+		})
+	}
+	return requests
 }

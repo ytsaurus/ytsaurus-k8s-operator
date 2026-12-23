@@ -493,6 +493,15 @@ var _ = Describe("Components reconciler", Label("reconciler"), func() {
 				} else {
 					log.Info("Complete", "kind", req.Kind, "name", req.Name)
 					requestQueue = slices.Delete(requestQueue, index, index+1)
+					if req.Kind == "Ytsaurus" {
+						// Emulate watch event for resources waiting for YTsaurus cluster.
+						for _, obj := range controllerObjects {
+							waiting := ReconcilerRequest{Kind: objectKind(obj), Name: obj.GetName()}
+							if (waiting.Kind == "Chyt" || waiting.Kind == "Spyt") && !slices.Contains(requestQueue, waiting) {
+								requestQueue = append(requestQueue, waiting)
+							}
+						}
+					}
 				}
 				return true, err
 			}, "60s", "0ms").Should(BeFalseBecause("all reconciliation requests should be completed"))

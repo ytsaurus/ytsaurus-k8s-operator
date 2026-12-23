@@ -9,15 +9,21 @@ import (
 	"k8s.io/client-go/tools/record"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/go-logr/logr"
+
+	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
+	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apiproxy"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/consts"
 )
 
 const (
 	remoteClusterSpecField = "remoteClusterSpec"
+	ytsaurusField          = "ytsaurus"
 )
 
 func GuessClusterDomain(ctx context.Context) (string, error) {
@@ -66,4 +72,20 @@ func (r *BaseReconciler) ShouldIgnoreResource(ctx context.Context, object client
 		return true
 	}
 	return false
+}
+
+// ytsaurusReadyToWorkPredicate filters events which could unblock resources waiting for YTsaurus cluster.
+func ytsaurusReadyToWorkPredicate() predicate.Predicate {
+	return predicate.Funcs{
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldYtsaurus, oldOk := e.ObjectOld.(*ytv1.Ytsaurus)
+			newYtsaurus, newOk := e.ObjectNew.(*ytv1.Ytsaurus)
+			return oldOk && newOk &&
+				!apiproxy.IsClusterReadyToWork(oldYtsaurus.Status.State) &&
+				apiproxy.IsClusterReadyToWork(newYtsaurus.Status.State)
+		},
+		DeleteFunc: func(event.DeleteEvent) bool {
+			return false
+		},
+	}
 }

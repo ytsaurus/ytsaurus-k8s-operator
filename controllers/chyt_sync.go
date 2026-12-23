@@ -2,7 +2,6 @@ package controllers
 
 import (
 	"context"
-	"time"
 
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apiproxy"
@@ -14,10 +13,6 @@ import (
 
 func (r *ChytReconciler) Sync(ctx context.Context, resource *ytv1.Chyt, ytsaurus *ytv1.Ytsaurus) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
-
-	if r.ShouldIgnoreResource(ctx, resource) {
-		return ctrl.Result{RequeueAfter: time.Minute}, nil
-	}
 
 	chyt := apiproxy.NewChyt(resource, r.Client, r.Recorder, r.Scheme)
 
@@ -36,8 +31,14 @@ func (r *ChytReconciler) Sync(ctx context.Context, resource *ytv1.Chyt, ytsaurus
 	}
 
 	status, err := component.Sync(ctx, true)
-	if err != nil || status.SyncStatus == components.SyncStatusBlocked {
-		return ctrl.Result{RequeueAfter: time.Second * 10}, err
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	if status.SyncStatus == components.SyncStatusBlocked {
+		// Watch event wakes up reconciler when YTsaurus cluster becomes ready to work.
+		logger.Info("CHYT initialization is blocked", "message", status.Message)
+		return ctrl.Result{}, nil
 	}
 
 	if status.SyncStatus == components.SyncStatusReady {
