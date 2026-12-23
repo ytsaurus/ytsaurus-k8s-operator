@@ -190,7 +190,26 @@ func writeCanonData(canonFilePath string, data []byte) error {
 	if err := createCanonDirsIfNeeded(canonFilePath); err != nil {
 		return err
 	}
-	return os.WriteFile(canonFilePath, data, defaultFilePermissions)
+
+	// Parallel test processes may read and regenerate the same canon file.
+	// Publish a complete file so readers never see truncated or partial data.
+	file, err := os.CreateTemp(filepath.Dir(canonFilePath), ".canon-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name()) //nolint:errcheck // Best-effort cleanup; the file is renamed on success.
+	defer file.Close()           //nolint:errcheck // Close errors are checked before publishing the file.
+
+	if err := file.Chmod(defaultFilePermissions); err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), canonFilePath)
 }
 
 func isCanonizeNeeded() bool {
