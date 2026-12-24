@@ -65,7 +65,7 @@ func NewRemoteExecNodes(
 		})
 	}
 
-	return &RemoteExecNode{
+	node := &RemoteExecNode{
 		baseExecNode: baseExecNode{
 			serverComponent: newServerComponent(l, proxy, srv),
 
@@ -81,15 +81,16 @@ func NewRemoteExecNodes(
 			),
 		},
 	}
+	srv.configureStatefulSet = node.configureStatefulSet
+	srv.clusterGeneration = cfgen.GetClusterGeneration()
+	if sidecarConfig != nil {
+		srv.instanceConfigs = append(srv.instanceConfigs, sidecarConfig)
+	}
+	return node
 }
 
 func (n *RemoteExecNode) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	if n.NeedSync() {
-		if !dry {
-			if err := n.doBuildBase(); err != nil {
-				return ComponentStatusBlockedBy("cannot build exec node spec"), err
-			}
-		}
 		return n.doSyncBase(ctx, dry)
 	}
 

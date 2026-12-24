@@ -1,0 +1,20 @@
+--- base/Service masters-2.yson
++++ test/Service masters-2.yson
+@@ -1,7 +1,7 @@
+ metadata:
+   annotations:
+     extra-pod-annotation: "true"
+-    ytsaurus.tech/observed-generation: "1"
++    ytsaurus.tech/observed-generation: "2"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-master-2
+@@ -19,7 +19,7 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "2"
++  resourceVersion: "3"
+ spec:
+   clusterIP: None
+   publishNotReadyAddresses: true

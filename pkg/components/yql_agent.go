@@ -9,6 +9,7 @@ import (
 
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/ytsaurus/ytsaurus-k8s-operator/pkg/apiproxy"
@@ -79,7 +80,34 @@ func NewYQLAgent(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, yc inte
 	}
 	yqlAgent.initEnvironment.AddScript(consts.YQLAgentInitializationScriptName, yqlAgent.createInitScript)
 	yqlAgent.initEnvironment.AddScript(consts.YQLAgentUpdateScriptName, yqlAgent.createUpdateScript)
+	srv.configureStatefulSet = yqlAgent.configureStatefulSet
 	return yqlAgent
+}
+
+func (yqla *YqlAgent) configureStatefulSet(ss *appsv1.StatefulSet) error {
+	podSpec := &ss.Spec.Template.Spec
+	container := &podSpec.Containers[0]
+
+	podSpec.Volumes = append(podSpec.Volumes, yqla.secret.GetTokenVolume(consts.YQLAgentTokenVolumeName))
+	container.VolumeMounts = append(container.VolumeMounts, yqla.secret.GetTokenVolumeMount(consts.YQLAgentTokenVolumeName))
+
+	if yqla.execSecret != nil {
+		podSpec.Volumes = append(podSpec.Volumes, yqla.execSecret.GetTokenVolume(consts.YQLExecTokenVolumeName))
+		container.VolumeMounts = append(container.VolumeMounts, yqla.execSecret.GetTokenVolumeMount(consts.YQLExecTokenVolumeName))
+	}
+
+	forceIPv4 := "0"
+	forceIPv6 := "0"
+	if yqla.ytsaurus.GetResource().Spec.UseIPv6 && !yqla.ytsaurus.GetResource().Spec.UseIPv4 {
+		forceIPv6 = "1"
+	} else if !yqla.ytsaurus.GetResource().Spec.UseIPv6 && yqla.ytsaurus.GetResource().Spec.UseIPv4 {
+		forceIPv4 = "1"
+	}
+	container.Env = append(container.Env,
+		corev1.EnvVar{Name: "YT_FORCE_IPV4", Value: forceIPv4},
+		corev1.EnvVar{Name: "YT_FORCE_IPV6", Value: forceIPv6},
+	)
+	return nil
 }
 
 func (yqla *YqlAgent) GetFullName() string {
@@ -233,31 +261,6 @@ func (yqla *YqlAgent) Sync(ctx context.Context, dry bool) (ComponentStatus, erro
 
 	if yqla.NeedSync() {
 		if !dry {
-			ss := yqla.server.buildStatefulSet()
-
-			podSpec := &ss.Spec.Template.Spec
-			container := &podSpec.Containers[0]
-
-			podSpec.Volumes = append(podSpec.Volumes, yqla.secret.GetTokenVolume(consts.YQLAgentTokenVolumeName))
-			container.VolumeMounts = append(container.VolumeMounts, yqla.secret.GetTokenVolumeMount(consts.YQLAgentTokenVolumeName))
-
-			if yqla.execSecret != nil {
-				podSpec.Volumes = append(podSpec.Volumes, yqla.execSecret.GetTokenVolume(consts.YQLExecTokenVolumeName))
-				container.VolumeMounts = append(container.VolumeMounts, yqla.execSecret.GetTokenVolumeMount(consts.YQLExecTokenVolumeName))
-			}
-
-			forceIPv4 := "0"
-			forceIPv6 := "0"
-			if yqla.ytsaurus.GetResource().Spec.UseIPv6 && !yqla.ytsaurus.GetResource().Spec.UseIPv4 {
-				forceIPv6 = "1"
-			} else if !yqla.ytsaurus.GetResource().Spec.UseIPv6 && yqla.ytsaurus.GetResource().Spec.UseIPv4 {
-				forceIPv4 = "1"
-			}
-			container.Env = append(container.Env,
-				corev1.EnvVar{Name: "YT_FORCE_IPV4", Value: forceIPv4},
-				corev1.EnvVar{Name: "YT_FORCE_IPV6", Value: forceIPv6},
-			)
-
 			err = yqla.server.Sync(ctx)
 		}
 		return ComponentStatusWaitingFor("components"), err

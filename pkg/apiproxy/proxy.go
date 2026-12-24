@@ -147,14 +147,15 @@ func (c *apiProxy) SyncObject(ctx context.Context, oldObj, newObj client.Object)
 		return fmt.Errorf("cannot sync uninitialized object, object type %T", oldObj)
 	}
 
-	{
-		annotations := newObj.GetAnnotations()
-		if annotations == nil {
-			annotations = make(map[string]string, 1)
-		}
-		annotations[consts.ObservedGenerationAnnotationName] = fmt.Sprintf("%d", c.object.GetGeneration())
-		newObj.SetAnnotations(annotations)
+	annotations := newObj.GetAnnotations()
+	if annotations == nil {
+		annotations = make(map[string]string, 1)
 	}
+	// An explicitly empty value keeps deferred instance updates out of the generation fast path.
+	if _, exists := annotations[consts.ObservedGenerationAnnotationName]; !exists {
+		annotations[consts.ObservedGenerationAnnotationName] = fmt.Sprintf("%d", c.object.GetGeneration())
+	}
+	newObj.SetAnnotations(annotations)
 
 	if oldObj.GetResourceVersion() == "" {
 		return c.createAndReferenceObject(ctx, newObj)

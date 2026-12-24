@@ -24,7 +24,6 @@ type podsManager interface {
 	listPods(ctx context.Context) ([]corev1.Pod, error)
 
 	removePods(ctx context.Context) error
-	podsImageCorrespondsToSpec() bool
 	arePodsUpdatedToNewRevision(ctx context.Context) bool
 }
 

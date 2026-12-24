@@ -115,6 +115,10 @@ func (fc *FakeComponent) NeedUpdate() ComponentStatus {
 	return ComponentStatusReady()
 }
 
+func (fc *FakeComponent) SyncObservedGeneration(ctx context.Context) error {
+	return nil
+}
+
 func (fc *FakeComponent) IsUpdating() bool {
 	return false
 }

@@ -2,37 +2,93 @@
 +++ test/Object List.yson
 @@ -1,5 +1,5 @@
  - annotations:
--    ytsaurus.tech/observed-generation: "1"
+-    ytsaurus.tech/observed-generation: "3"
 +    ytsaurus.tech/observed-generation: "4"
    generation: 1
    labels:
      app.kubernetes.io/component: yt-discovery
-@@ -17,10 +17,10 @@
+@@ -17,10 +17,11 @@
      kind: Ytsaurus
      name: test-ytsaurus
      uid: ""
--  resourceVersion: "1"
-+  resourceVersion: "3"
- - annotations:
+-  resourceVersion: "3"
+-- annotations:
++  resourceVersion: "4"
++- annotations:
++    ytsaurus.tech/config-overrides-version: "1"
      ytsaurus.tech/instance-hash: <censored>
--    ytsaurus.tech/observed-generation: "1"
+-    ytsaurus.tech/observed-generation: "3"
 +    ytsaurus.tech/observed-generation: "4"
    generation: 1
    labels:
      app.kubernetes.io/component: yt-discovery
-@@ -38,7 +38,7 @@
+@@ -38,10 +39,11 @@
      kind: Ytsaurus
      name: test-ytsaurus
      uid: ""
--  resourceVersion: "1"
-+  resourceVersion: "3"
- - annotations:
+-  resourceVersion: "3"
+-- annotations:
++  resourceVersion: "5"
++- annotations:
++    ytsaurus.tech/config-overrides-version: "1"
      ytsaurus.tech/instance-hash: <censored>
+-    ytsaurus.tech/observed-generation: "3"
++    ytsaurus.tech/observed-generation: "4"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-http-proxy
+@@ -59,9 +61,9 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "3"
+-- annotations:
+-    ytsaurus.tech/observed-generation: "3"
++  resourceVersion: "4"
++- annotations:
++    ytsaurus.tech/observed-generation: "4"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-http-proxy
+@@ -79,7 +81,7 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "3"
++  resourceVersion: "4"
+ - annotations:
      ytsaurus.tech/observed-generation: "1"
-@@ -141,6 +141,10 @@
+   generation: 1
+@@ -101,7 +103,7 @@
+     uid: ""
+   resourceVersion: "1"
+ - annotations:
+-    ytsaurus.tech/observed-generation: "3"
++    ytsaurus.tech/observed-generation: "4"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-master
+@@ -119,10 +121,11 @@
+     kind: Ytsaurus
      name: test-ytsaurus
      uid: ""
-   resourceVersion: "2"
+-  resourceVersion: "4"
+-- annotations:
++  resourceVersion: "5"
++- annotations:
++    ytsaurus.tech/config-overrides-version: "1"
+     ytsaurus.tech/instance-hash: <censored>
+-    ytsaurus.tech/observed-generation: "3"
++    ytsaurus.tech/observed-generation: "4"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-master
+@@ -140,7 +143,11 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "4"
++  resourceVersion: "5"
 +- generation: 1
 +  name: test-overrides
 +  namespace: ytsaurus-components
@@ -40,7 +96,7 @@
  - annotations:
      ytsaurus.tech/init-job-reason: InitJob
      ytsaurus.tech/observed-generation: "1"
-@@ -205,8 +209,10 @@
+@@ -205,8 +212,10 @@
      uid: ""
    resourceVersion: "1"
  - annotations:
@@ -53,7 +109,7 @@
    generation: 1
    labels:
      app.kubernetes.io/component: yt-client
-@@ -224,10 +230,11 @@
+@@ -224,10 +233,11 @@
      kind: Ytsaurus
      name: test-ytsaurus
      uid: ""
@@ -61,31 +117,88 @@
 +  resourceVersion: "2"
  - annotations:
      ytsaurus.tech/config-hash: <censored>
--    ytsaurus.tech/observed-generation: "1"
+-    ytsaurus.tech/observed-generation: "3"
 +    ytsaurus.tech/config-overrides-version: "1"
 +    ytsaurus.tech/observed-generation: "4"
    generation: 1
    labels:
      app.kubernetes.io/component: yt-discovery
-@@ -245,9 +252,9 @@
+@@ -245,9 +255,9 @@
      kind: Ytsaurus
      name: test-ytsaurus
      uid: ""
--  resourceVersion: "1"
+-  resourceVersion: "3"
 -- annotations:
--    ytsaurus.tech/observed-generation: "1"
-+  resourceVersion: "2"
+-    ytsaurus.tech/observed-generation: "3"
++  resourceVersion: "4"
 +- annotations:
 +    ytsaurus.tech/observed-generation: "4"
    generation: 1
    labels:
      app.kubernetes.io/component: yt-discovery
-@@ -266,7 +273,7 @@
+@@ -266,10 +276,11 @@
      kind: Ytsaurus
      name: test-ytsaurus
      uid: ""
--  resourceVersion: "1"
-+  resourceVersion: "3"
+-  resourceVersion: "3"
++  resourceVersion: "4"
  - annotations:
      ytsaurus.tech/config-hash: <censored>
+-    ytsaurus.tech/observed-generation: "3"
++    ytsaurus.tech/config-overrides-version: "1"
++    ytsaurus.tech/observed-generation: "4"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-http-proxy
+@@ -287,9 +298,9 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "3"
+-- annotations:
+-    ytsaurus.tech/observed-generation: "3"
++  resourceVersion: "4"
++- annotations:
++    ytsaurus.tech/observed-generation: "4"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-http-proxy
+@@ -308,10 +319,11 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "3"
++  resourceVersion: "4"
+ - annotations:
+     ytsaurus.tech/config-hash: <censored>
+-    ytsaurus.tech/observed-generation: "3"
++    ytsaurus.tech/config-overrides-version: "1"
++    ytsaurus.tech/observed-generation: "4"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-master
+@@ -329,7 +341,7 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "3"
++  resourceVersion: "4"
+ - annotations:
+     ytsaurus.tech/init-job-reason: ClusterInitialization
      ytsaurus.tech/observed-generation: "1"
+@@ -374,7 +386,7 @@
+     uid: ""
+   resourceVersion: "2"
+ - annotations:
+-    ytsaurus.tech/observed-generation: "3"
++    ytsaurus.tech/observed-generation: "4"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-master
+@@ -393,5 +405,5 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "4"
++  resourceVersion: "5"
+ 

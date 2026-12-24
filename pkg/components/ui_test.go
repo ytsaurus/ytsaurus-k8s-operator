@@ -86,7 +86,7 @@ func TestUIBuildDeploymentResources(t *testing.T) {
 			cfgen := ytconfig.NewGenerator(&ytsaurus, "cluster.local")
 			proxy := apiproxy.NewYtsaurus(&ytsaurus, nil, nil, nil)
 			ui := NewUI(cfgen, proxy, nil)
-			ui.buildDeployment()
+			ui.configureDeployment(ui.microservice.buildDeployment())
 
 			podSpec := ui.microservice.buildDeployment().Spec.Template.Spec
 			require.Len(t, podSpec.Containers, 1)

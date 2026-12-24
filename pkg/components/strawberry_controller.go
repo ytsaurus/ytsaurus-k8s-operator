@@ -8,6 +8,7 @@ import (
 
 	"k8s.io/utils/ptr"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
@@ -135,6 +136,7 @@ func NewStrawberryController(
 	}
 	controller.initUserAndUrlJob.AddInitJobScript(controller.createInitUserAndUrlScript)
 	controller.initChytClusterJob.AddInitJobScript(controller.createInitChytClusterScript)
+	microservice.configureDeployment = controller.configureDeployment
 	return controller
 }
 
@@ -207,8 +209,7 @@ func (c *StrawberryController) prepareInitChytClusterJob() {
 	container.EnvFrom = []corev1.EnvFromSource{c.secret.GetEnvSource()}
 }
 
-func (c *StrawberryController) buildDeployment() {
-	deployment := c.microservice.buildDeployment()
+func (c *StrawberryController) configureDeployment(deployment *appsv1.Deployment) {
 	volumeMounts := []corev1.VolumeMount{
 		createConfigVolumeMount(),
 	}
@@ -256,15 +257,6 @@ func (c *StrawberryController) buildDeployment() {
 
 	c.busServerSecret.AddVolume(&deployment.Spec.Template.Spec)
 	c.busServerSecret.AddVolumeMount(&deployment.Spec.Template.Spec.Containers[0])
-}
-
-func (c *StrawberryController) syncComponents(ctx context.Context) (err error) {
-	service := c.microservice.buildService()
-	service.Spec.Type = "ClusterIP"
-
-	c.buildDeployment()
-
-	return c.microservice.Sync(ctx)
 }
 
 func (c *StrawberryController) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
@@ -327,7 +319,7 @@ func (c *StrawberryController) Sync(ctx context.Context, dry bool) (ComponentSta
 
 	if c.NeedSync() {
 		if !dry {
-			err = c.syncComponents(ctx)
+			err = c.microservice.Sync(ctx)
 		}
 		return ComponentStatusWaitingFor("components"), err
 	}

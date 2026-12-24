@@ -6,6 +6,7 @@ import (
 	"path"
 	"strings"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -94,6 +95,8 @@ func NewUI(cfgen *ytconfig.Generator, ytsaurus *apiproxy.Ytsaurus, master Compon
 		master:       master,
 	}
 	ui.initJob.AddInitJobScript(ui.createInitScript)
+	microservice.configureDeployment = ui.configureDeployment
+	microservice.serviceType = resource.Spec.UI.ServiceType
 	return ui
 }
 
@@ -124,7 +127,7 @@ func (u *UI) createInitScript() string {
 	return strings.Join(script, "\n")
 }
 
-func (u *UI) buildDeployment() {
+func (u *UI) configureDeployment(deployment *appsv1.Deployment) {
 	ytsaurusResource := u.ytsaurus.GetResource()
 
 	volumeMounts := []corev1.VolumeMount{
@@ -193,7 +196,6 @@ func (u *UI) buildDeployment() {
 
 	secretsVolumeSize := resource.MustParse("1Mi")
 	initResources := getInitContainerResources(ytsaurusResource.Spec.UI.Resources)
-	deployment := u.microservice.buildDeployment()
 	deployment.Spec.Template.Spec.InitContainers = []corev1.Container{
 		{
 			Image: u.microservice.getImage(),
@@ -275,16 +277,6 @@ func (u *UI) buildDeployment() {
 	}
 }
 
-func (u *UI) syncComponents(ctx context.Context) (err error) {
-	ytsaurusResource := u.ytsaurus.GetResource()
-	service := u.microservice.buildService()
-	service.Spec.Type = ytsaurusResource.Spec.UI.ServiceType
-
-	u.buildDeployment()
-
-	return u.microservice.Sync(ctx)
-}
-
 func (u *UI) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
 
@@ -329,7 +321,7 @@ func (u *UI) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 
 	if u.NeedSync() {
 		if !dry {
-			err = u.syncComponents(ctx)
+			err = u.microservice.Sync(ctx)
 		}
 		return ComponentStatusWaitingFor("components"), err
 	}
