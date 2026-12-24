@@ -38,6 +38,7 @@ type server interface {
 
 	needUpdate() ComponentStatus
 	needSync(updating bool) bool
+	syncObservedGeneration(ctx context.Context) error
 
 	getImageHeaterTarget() *ImageHeaterTarget
 
@@ -71,6 +72,8 @@ type serverImpl struct {
 	busServerSecret   *resources.TLSSecret
 	busClientSecret   *resources.TLSSecret
 	configs           *ConfigMapBuilder
+	instanceConfigs   instanceConfigs
+	clusterGeneration string
 
 	// timbertruckDelivery / timbertruckConfigs are non-nil only when this component delivers logs.
 	timbertruckDelivery *timbertruckDelivery
@@ -78,7 +81,10 @@ type serverImpl struct {
 	// timbertruckVolumeMounts are resolved together with the delivery settings above.
 	timbertruckVolumeMounts []corev1.VolumeMount
 
-	builtStatefulSet *appsv1.StatefulSet
+	builtStatefulSet     *appsv1.StatefulSet
+	configureStatefulSet func(*appsv1.StatefulSet) error
+	prepared             bool
+	prepareErr           error
 
 	updateStrategy *appsv1.StatefulSetUpdateStrategy
 
@@ -105,7 +111,7 @@ func newServer(
 	timbertruckGenerator timbertruckConfigGenerator,
 	defaultMonitoringPort int32,
 	options ...Option,
-) server {
+) *serverImpl {
 	opts := newServerOptions(instanceSpec, defaultMonitoringPort, options...)
 
 	var delivery *timbertruckDelivery
@@ -162,7 +168,7 @@ func newServerConfigured(
 	timbertruckConfigGenerator ConfigGeneratorFunc,
 	timbertruckVolumeMounts []corev1.VolumeMount,
 	opts *options,
-) server {
+) *serverImpl {
 	image := commonSpec.CoreImage
 	if instanceSpec.Image != nil {
 		image = *instanceSpec.Image
@@ -245,6 +251,7 @@ func newServerConfigured(
 		labeller:                l,
 		image:                   image,
 		configs:                 configs,
+		instanceConfigs:         instanceConfigs{configs},
 		timbertruckDelivery:     timbertruckDelivery,
 		timbertruckConfigs:      timbertruckConfigs,
 		timbertruckVolumeMounts: timbertruckVolumeMounts,
@@ -306,7 +313,7 @@ func newServerOptions(instanceSpec *ytv1.InstanceSpec, defaultMonitoringPort int
 }
 
 func (s *serverImpl) Fetch(ctx context.Context) error {
-	if err := resources.Fetch(ctx, s.statefulSet, s.configs, s.timbertruckConfigs, s.headlessService, s.monitoringService); err != nil {
+	if err := resources.Fetch(ctx, s.statefulSet, s.instanceConfigs, s.timbertruckConfigs, s.headlessService, s.monitoringService); err != nil {
 		return err
 	}
 	if s.timbertruckConfigs != nil && s.timbertruckConfigs.Exists() {
@@ -318,7 +325,7 @@ func (s *serverImpl) Fetch(ctx context.Context) error {
 }
 
 func (s *serverImpl) Exists() bool {
-	return resources.Exists(s.statefulSet, s.configs, s.timbertruckConfigs, s.headlessService, s.monitoringService)
+	return resources.Exists(s.statefulSet, s.instanceConfigs, s.timbertruckConfigs, s.headlessService, s.monitoringService)
 }
 
 func (s *serverImpl) getPodAnnotation(name string) string {
@@ -339,124 +346,126 @@ func (s *serverImpl) timbertruckConfigNeedsReload() bool {
 }
 
 func (s *serverImpl) needSync(updating bool) bool {
-	if updating {
-		if update := s.needUpdate(); update.IsNeedUpdate() {
-			return true
-		}
+	if !s.Exists() || s.statefulSet.GetReplicas() != s.getInstanceCount() || s.timbertruckConfigNeedsReload() {
+		return true
 	}
-	return !s.Exists() ||
-		s.timbertruckConfigNeedsReload() ||
-		s.statefulSet.GetReplicas() != s.getInstanceCount()
+	if s.instanceCurrent() {
+		return false
+	}
+	// Equal hashes still need a sync to acknowledge the generation and refresh supporting resources.
+	return !s.needUpdate().IsNeedUpdate() || updating
+}
+
+func (s *serverImpl) syncObservedGeneration(ctx context.Context) error {
+	if s.instanceCurrent() || s.statefulSet.GetReplicas() != s.getInstanceCount() {
+		return nil
+	}
+	if status := s.needUpdate(); !status.IsReady() {
+		return nil
+	}
+	if err := s.Sync(ctx); err != nil {
+		return err
+	}
+	// Refresh the fetched objects so the remaining status checks take the fast path.
+	return s.Fetch(ctx)
 }
 
 func (s *serverImpl) isUpdateBlocked() bool {
-	if s.ytsaurus == nil || s.ytsaurus.IsInitializing() || s.ytsaurus.IsUpdating() || !s.statefulSet.Exists() || !s.configs.Exists() {
+	if s.ytsaurus == nil || s.ytsaurus.IsInitializing() || s.ytsaurus.IsUpdating() || !s.statefulSet.Exists() || !s.instanceConfigs.Exists() {
 		return false
 	}
-	if !s.podsImageCorrespondsToSpec() {
-		return true
-	}
-	status, err := s.configs.needReload()
-	return err == nil && status.IsNeedUpdate()
+	// Sync has prepared the instance; missing Services must not bypass update restrictions.
+	return s.statefulSet.IsAnnotationChanged(consts.InstanceHashAnnotationName)
 }
 
 func (s *serverImpl) syncBlocked(ctx context.Context) error {
-	if s.timbertruckConfigs != nil {
-		if _, err := s.timbertruckConfigs.Build(); err != nil {
-			return err
-		}
-	}
-	_ = s.headlessService.Build()
-	_ = s.monitoringService.Build()
-	old := s.statefulSet.OldObject().DeepCopy()
-	ss := s.statefulSet.Build()
-	ss.ObjectMeta.Annotations = old.Annotations
-	ss.Spec = old.Spec
+	old := s.statefulSet.OldObject()
+	ss := old.DeepCopy()
 	ss.Spec.Replicas = ptr.To(s.getInstanceCount())
-	return resources.Sync(ctx, s.statefulSet, s.timbertruckConfigs, s.headlessService, s.monitoringService)
+	metav1.SetMetaDataAnnotation(&ss.ObjectMeta, consts.ObservedGenerationAnnotationName, "")
+	if err := s.proxy.SyncObject(ctx, old, ss); err != nil {
+		return err
+	}
+	return resources.Sync(ctx, s.timbertruckConfigs, s.headlessService, s.monitoringService)
 }
 
 func (s *serverImpl) Sync(ctx context.Context) error {
+	if err := s.prepareResources(); err != nil {
+		return err
+	}
 	if s.isUpdateBlocked() {
 		return s.syncBlocked(ctx)
 	}
 	// Check before changing anything: pods must not start with config of other resource.
-	if err := s.configs.checkOverwrite(); err != nil {
+	if err := s.instanceConfigs.checkOverwrite(); err != nil {
 		return err
 	}
-	cm, err := s.configs.Build()
-	if err != nil {
-		return err
-	}
-	if s.timbertruckConfigs != nil {
-		if _, err := s.timbertruckConfigs.Build(); err != nil {
-			return err
-		}
-	}
-	_ = s.headlessService.Build()
-	_ = s.monitoringService.Build()
-	_ = s.buildStatefulSet()
-
-	if err := s.setConfigHash(cm); err != nil {
-		return err
-	}
-
-	if err := s.setInstanceHash(); err != nil {
-		return err
-	}
-
 	return resources.Sync(ctx,
 		s.statefulSet,
-		s.configs,
+		s.instanceConfigs,
 		s.timbertruckConfigs,
 		s.headlessService,
 		s.monitoringService,
 	)
 }
 
-// podsImageCorrespondsToSpec reports whether the running pods' container images match the spec.
-// Invariant: every key in s.sidecarImages must have a matching case in the switch below; otherwise
-// `found` can never reach len(s.sidecarImages) and the component would be stuck reporting a needed
-// image update forever. Add a case here when introducing a new tracked sidecar image.
-func (s *serverImpl) podsImageCorrespondsToSpec() bool {
-	found := 0
-	for _, container := range s.statefulSet.OldObject().Spec.Template.Spec.Containers {
-		switch container.Name {
-		case consts.YTServerContainerName:
-			if container.Image != s.image {
-				return false
-			}
-		case consts.HydraPersistenceUploaderContainerName:
-			found++
-			requiredImage, ok := s.sidecarImages[consts.HydraPersistenceUploaderContainerName]
-			if !ok || requiredImage != container.Image {
-				return false
-			}
-		case consts.TimbertruckContainerName:
-			found++
-			requiredImage, ok := s.sidecarImages[consts.TimbertruckContainerName]
-			if !ok || requiredImage != container.Image {
-				return false
-			}
+func (s *serverImpl) prepareResources() error {
+	if !s.prepared {
+		s.prepared = true
+		s.prepareErr = s.buildResources()
+	}
+	return s.prepareErr
+}
+
+func (s *serverImpl) buildResources() error {
+	ss := s.buildStatefulSet()
+	if version := s.configs.overridesMap.ResourceVersion; version != "" {
+		metav1.SetMetaDataAnnotation(&ss.ObjectMeta, consts.ConfigOverridesVersionAnnotationName, version)
+	}
+	if s.clusterGeneration != "" {
+		metav1.SetMetaDataAnnotation(&ss.ObjectMeta, consts.ClusterGenerationAnnotationName, s.clusterGeneration)
+	}
+	if s.configureStatefulSet != nil {
+		if err := s.configureStatefulSet(ss); err != nil {
+			return err
 		}
 	}
-	return found == len(s.sidecarImages)
+	configHash, err := s.instanceConfigs.build()
+	if err != nil {
+		return err
+	}
+	metav1.SetMetaDataAnnotation(&ss.Spec.Template.ObjectMeta, consts.ConfigHashAnnotationName, configHash)
+	if s.timbertruckConfigs != nil {
+		if _, err := s.timbertruckConfigs.Build(); err != nil {
+			return err
+		}
+	}
+	_ = s.headlessService.Build()
+	_ = s.monitoringService.Build()
+	return s.setInstanceHash()
+}
+
+func (s *serverImpl) instanceCurrent() bool {
+	return s.statefulSet.IsUpdated() &&
+		s.statefulSet.OldObject().Annotations[consts.InstanceHashAnnotationName] != "" &&
+		s.statefulSet.OldObject().Annotations[consts.ClusterGenerationAnnotationName] == s.clusterGeneration &&
+		s.instanceConfigs.current(s.getPodAnnotation(consts.ConfigHashAnnotationName),
+			s.statefulSet.OldObject().Annotations[consts.ConfigOverridesVersionAnnotationName])
 }
 
 func (s *serverImpl) needUpdate() ComponentStatus {
 	if !s.Exists() {
 		return ComponentStatusPending("init")
 	}
-	if !s.podsImageCorrespondsToSpec() {
-		return ComponentStatusNeedUpdate("image update")
+	if s.instanceCurrent() {
+		return ComponentStatusReady()
 	}
-	if status, err := s.configs.needReload(); err == nil && status.IsNeedUpdate() {
-		return status
+	if err := s.prepareResources(); err != nil {
+		return ComponentStatusBlocked("Cannot build instance resources: %v", err)
 	}
-	// Note: timbertruck config-content drift is intentionally NOT reported here. Like the master's
-	// original behavior, it is handled by needSync as a local configmap re-sync (a "bypass"), so a
-	// timbertruck config change does not drag the component through the full update flow. The
-	// timbertruck sidecar image change IS caught above via podsImageCorrespondsToSpec (sidecarImages).
+	if s.statefulSet.IsAnnotationChanged(consts.InstanceHashAnnotationName) {
+		return ComponentStatusNeedUpdate("instance specification changed")
+	}
 	return ComponentStatusReady()
 }
 
@@ -478,6 +487,9 @@ func (s *serverImpl) getInstanceCount() int32 {
 
 func (s *serverImpl) setInstanceCount(instanceCount int32) {
 	s.instanceCount = instanceCount
+	if s.builtStatefulSet != nil {
+		s.builtStatefulSet.Spec.Replicas = ptr.To(instanceCount)
+	}
 }
 
 func (s *serverImpl) getMinReadyInstanceCount(margin int32) int32 {
@@ -615,6 +627,8 @@ func (s *serverImpl) rebuildStatefulSet() *appsv1.StatefulSet {
 
 	if s.updateStrategy != nil {
 		statefulSet.Spec.UpdateStrategy = *s.updateStrategy
+	} else if s.statefulSet.Exists() {
+		statefulSet.Spec.UpdateStrategy = s.statefulSet.OldObject().Spec.UpdateStrategy
 	}
 
 	if len(s.configs.generators) < 1 {
@@ -747,16 +761,6 @@ func (s *serverImpl) rebuildStatefulSet() *appsv1.StatefulSet {
 	return statefulSet
 }
 
-func (s *serverImpl) setConfigHash(cm *corev1.ConfigMap) error {
-	configHash := cm.Annotations[consts.ConfigHashAnnotationName]
-	if configHash == "" {
-		return fmt.Errorf("config hash is not found for %v", cm.Name)
-	}
-	// Propagate config hash from configmap to pod template to trigger restart when needed.
-	metav1.SetMetaDataAnnotation(&s.builtStatefulSet.Spec.Template.ObjectMeta, consts.ConfigHashAnnotationName, configHash)
-	return nil
-}
-
 func (s *serverImpl) setInstanceHash() error {
 	instanceHash, err := resources.Hash(
 		&s.builtStatefulSet.Spec.Template,
@@ -770,9 +774,12 @@ func (s *serverImpl) setInstanceHash() error {
 }
 
 func (s *serverImpl) removePods(ctx context.Context) error {
-	ss := s.rebuildStatefulSet()
+	// Scaling down must not acknowledge or apply the pending instance update.
+	old := s.statefulSet.OldObject()
+	ss := old.DeepCopy()
 	ss.Spec.Replicas = ptr.To(int32(0))
-	return s.Sync(ctx)
+	metav1.SetMetaDataAnnotation(&ss.ObjectMeta, consts.ObservedGenerationAnnotationName, "")
+	return s.proxy.SyncObject(ctx, old, ss)
 }
 
 func (s *serverImpl) addCARootBundle(c *corev1.Container) {

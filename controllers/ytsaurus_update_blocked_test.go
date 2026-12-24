@@ -158,6 +158,48 @@ var _ = Describe("YtsaurusReconciler update blocked", func() {
 		return maxSteps, res, &current
 	}
 
+	DescribeTable("detects pod-only updates without bypassing updatePlan",
+		func(deployment, scaling bool) {
+			var beforeSts appsv1.StatefulSet
+			var beforeDeployment appsv1.Deployment
+			stsKey := types.NamespacedName{Namespace: namespace, Name: "dnd-dn-1"}
+			deploymentKey := types.NamespacedName{Namespace: namespace, Name: "ytsaurus-ui-deployment"}
+			Expect(k8sClient.Get(ctx, stsKey, &beforeSts)).To(Succeed())
+			Expect(k8sClient.Get(ctx, deploymentKey, &beforeDeployment)).To(Succeed())
+			var yt ytv1.Ytsaurus
+			Expect(k8sClient.Get(ctx, req.NamespacedName, &yt)).To(Succeed())
+			yt.Spec.UpdatePlan = []ytv1.ComponentUpdateSelector{{Class: consts.ComponentClassNothing}}
+			if deployment {
+				yt.Spec.UI.ExtraEnvVariables = append(yt.Spec.UI.ExtraEnvVariables, corev1.EnvVar{Name: "TEST_VALUE", Value: "changed"})
+				if scaling {
+					yt.Spec.UI.InstanceCount++
+				}
+			} else {
+				yt.Spec.DataNodes[0].PodAnnotations = map[string]string{"test.example/change": "changed"}
+				if scaling {
+					yt.Spec.DataNodes[0].InstanceCount++
+				}
+			}
+			yt.Generation++
+			Expect(k8sClient.Update(ctx, &yt)).To(Succeed())
+			_, result, current := reconcileUntilIdle()
+			Expect(result).To(Equal(ctrl.Result{}))
+			Expect(current.Status.State).To(Equal(ytv1.ClusterStateUpdateBlocked))
+			var afterSts appsv1.StatefulSet
+			var afterDeployment appsv1.Deployment
+			Expect(k8sClient.Get(ctx, stsKey, &afterSts)).To(Succeed())
+			Expect(k8sClient.Get(ctx, deploymentKey, &afterDeployment)).To(Succeed())
+			Expect(afterSts.Spec.Template).To(Equal(beforeSts.Spec.Template))
+			Expect(afterDeployment.Spec.Template).To(Equal(beforeDeployment.Spec.Template))
+			Expect(afterSts.Spec.Replicas).To(HaveValue(Equal(yt.Spec.DataNodes[0].InstanceCount)))
+			Expect(afterDeployment.Spec.Replicas).To(HaveValue(Equal(yt.Spec.UI.InstanceCount)))
+		},
+		Entry("StatefulSet", false, false),
+		Entry("Deployment", true, false),
+		Entry("StatefulSet with scaling", false, true),
+		Entry("Deployment with scaling", true, true),
+	)
+
 	It("stops requeueing when pending update is blocked by updatePlan", func() {
 		var yt ytv1.Ytsaurus
 		Expect(k8sClient.Get(ctx, req.NamespacedName, &yt)).To(Succeed())
@@ -401,7 +443,7 @@ var _ = Describe("YtsaurusReconciler update blocked", func() {
 			expectUpdateNotApplied(5, 0)
 		})
 
-		DescribeTable("restores deleted UI resources",
+		DescribeTable("restores deleted resources without applying blocked updates",
 			func(name string, obj client.Object) {
 				getObject(name, obj)
 				Expect(k8sClient.Delete(ctx, obj)).To(Succeed())
@@ -413,6 +455,9 @@ var _ = Describe("YtsaurusReconciler update blocked", func() {
 			Entry("secret", uiSecretName, &corev1.Secret{}),
 			Entry("init job", uiInitJobName, &batchv1.Job{}),
 			Entry("init job config", uiInitJobConfigMapName, &corev1.ConfigMap{}),
+			Entry("data node headless service", "data-nodes-dn-1", &corev1.Service{}),
+			Entry("data node monitoring service", "yt-data-node-dn-1-monitoring", &corev1.Service{}),
+			Entry("UI service", "ytsaurus-ui", &corev1.Service{}),
 		)
 
 		It("restores only replicas of manually scaled resources", func() {

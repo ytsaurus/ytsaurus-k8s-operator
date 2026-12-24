@@ -49,6 +49,7 @@ func NewRemoteTabletNodes(
 			Protocol:      corev1.ProtocolTCP,
 		})),
 	)
+	srv.clusterGeneration = cfgen.GetClusterGeneration()
 	return &RemoteTabletNode{
 		serverComponent: newServerComponent(l, proxy, srv),
 

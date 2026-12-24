@@ -3,6 +3,7 @@ package components
 import (
 	"context"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
@@ -49,12 +50,14 @@ func NewMasterCache(
 		}),
 	)
 
-	return &MasterCache{
+	masterCache := &MasterCache{
 		serverComponent: newLocalServerComponent(l, ytsaurus, srv),
 		cfgen:           cfgen,
 		ytsaurusClient:  yc,
 		master:          master,
 	}
+	srv.configureStatefulSet = masterCache.configureStatefulSet
+	return masterCache
 }
 
 func (mc *MasterCache) Fetch(ctx context.Context) error {
@@ -80,7 +83,7 @@ func (mc *MasterCache) Sync(ctx context.Context, dry bool) (ComponentStatus, err
 
 	if mc.NeedSync() {
 		if !dry {
-			err = mc.doServerSync(ctx)
+			err = mc.server.Sync(ctx)
 		}
 		return ComponentStatusWaitingFor("components"), err
 	}
@@ -88,14 +91,13 @@ func (mc *MasterCache) Sync(ctx context.Context, dry bool) (ComponentStatus, err
 	return mc.ArePodsReady(ctx)
 }
 
-func (mc *MasterCache) doServerSync(ctx context.Context) error {
-	statefulSet := mc.server.buildStatefulSet()
+func (mc *MasterCache) configureStatefulSet(statefulSet *appsv1.StatefulSet) error {
 	masterCachesSpec := mc.ytsaurus.GetResource().Spec.MasterCaches
 	if len(masterCachesSpec.HostAddresses) != 0 {
 		AddAffinity(statefulSet, mc.getHostAddressLabel(), masterCachesSpec.HostAddresses)
 	}
 
-	return mc.server.Sync(ctx)
+	return nil
 }
 
 func (mc *MasterCache) getHostAddressLabel() string {

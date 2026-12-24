@@ -37,6 +37,7 @@ type masterCacheInfo struct {
 type NodeGenerator struct {
 	baseLabeller             *labeller.Labeller
 	timbertruckDeliveryProxy string
+	clusterGeneration        string
 
 	commonSpec          *ytv1.CommonSpec
 	clusterFeatures     ytv1.ClusterFeatures
@@ -190,11 +191,12 @@ func NewRemoteNodeGenerator(
 			Annotations:   commonSpec.ExtraPodAnnotations,
 			UseShortNames: commonSpec.UseShortNames,
 		},
-		commonSpec:       commonSpec,
-		clusterFeatures:  ptr.Deref(commonSpec.ClusterFeatures, ytv1.ClusterFeatures{}),
-		primaryMaster:    primaryMaster,
-		secondaryMasters: secondaryMasters,
-		masterCache:      masterCache,
+		clusterGeneration: strconv.FormatInt(ytsaurus.Generation, 10),
+		commonSpec:        commonSpec,
+		clusterFeatures:   ptr.Deref(commonSpec.ClusterFeatures, ytv1.ClusterFeatures{}),
+		primaryMaster:     primaryMaster,
+		secondaryMasters:  secondaryMasters,
+		masterCache:       masterCache,
 	}
 }
 
@@ -204,6 +206,12 @@ func (g *NodeGenerator) GetCellID(cellTag uint16) string {
 
 func (g *NodeGenerator) GetClusterFeatures() ytv1.ClusterFeatures {
 	return g.clusterFeatures
+}
+
+// GetClusterGeneration returns the generation of the RemoteYtsaurus supplying the cluster connection.
+// Local generators use the managed resource's own generation instead.
+func (g *NodeGenerator) GetClusterGeneration() string {
+	return g.clusterGeneration
 }
 
 func (g *NodeGenerator) GetComponentLabeller(component consts.ComponentType, instanceGroup string) *labeller.Labeller {

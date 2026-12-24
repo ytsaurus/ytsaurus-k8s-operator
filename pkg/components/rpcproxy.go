@@ -6,6 +6,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 
 	ytv1 "github.com/ytsaurus/ytsaurus-k8s-operator/api/v1"
@@ -24,7 +25,6 @@ type RpcProxy struct {
 
 	serviceType      *corev1.ServiceType
 	balancingService *resources.RPCService
-	tlsSecret        *resources.TLSSecret
 }
 
 func NewRPCProxy(
@@ -97,6 +97,11 @@ func NewRPCProxy(
 			consts.RPCProxySecretVolumeName,
 			consts.RPCProxySecretMountPoint)
 	}
+	srv.configureStatefulSet = func(statefulSet *appsv1.StatefulSet) error {
+		tlsSecret.AddVolume(&statefulSet.Spec.Template.Spec)
+		tlsSecret.AddVolumeMount(&statefulSet.Spec.Template.Spec.Containers[0])
+		return nil
+	}
 
 	return &RpcProxy{
 		serverComponent:  newLocalServerComponent(l, ytsaurus, srv),
@@ -104,7 +109,6 @@ func NewRPCProxy(
 		master:           masterReconciler,
 		serviceType:      spec.ServiceType,
 		balancingService: balancingService,
-		tlsSecret:        tlsSecret,
 	}
 }
 
@@ -120,14 +124,6 @@ func (rp *RpcProxy) Fetch(ctx context.Context) error {
 
 func (rp *RpcProxy) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
-
-	if !dry {
-		if secret := rp.tlsSecret; secret != nil {
-			statefulSet := rp.server.buildStatefulSet()
-			secret.AddVolume(&statefulSet.Spec.Template.Spec)
-			secret.AddVolumeMount(&statefulSet.Spec.Template.Spec.Containers[0])
-		}
-	}
 
 	if rp.ytsaurus.GetClusterState() == ytv1.ClusterStateUpdating {
 		if status, err := dispatchComponentUpdate(ctx, rp.ytsaurus, rp, &rp.component, rp.server, dry); status != nil {

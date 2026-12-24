@@ -12,6 +12,7 @@ import (
 	"go.ytsaurus.tech/yt/go/yson"
 	"go.ytsaurus.tech/yt/go/yt"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -108,6 +109,7 @@ func NewMaster(
 		uploaderSecret:   uploaderSecret,
 		secondaryMasters: secondaryMasters,
 	}
+	srv.configureStatefulSet = master.configureStatefulSet
 
 	// Only for primary master.
 	if l.InstanceGroup == "" {
@@ -797,7 +799,7 @@ func (m *Master) ServerSync(ctx context.Context, dry bool) (ComponentStatus, err
 	if needSync {
 		var err error
 		if !dry {
-			err = m.doServerSync(ctx)
+			err = m.server.Sync(ctx)
 		}
 		return ComponentStatusWaitingFor("components"), err
 	}
@@ -805,9 +807,7 @@ func (m *Master) ServerSync(ctx context.Context, dry bool) (ComponentStatus, err
 	return ComponentStatusReady(), nil
 }
 
-func (m *Master) doServerSync(ctx context.Context) error {
-	statefulSet := m.server.buildStatefulSet()
-
+func (m *Master) configureStatefulSet(statefulSet *appsv1.StatefulSet) error {
 	podMeta := &statefulSet.Spec.Template.ObjectMeta
 	metav1.SetMetaDataLabel(podMeta, consts.YTCellTagLabelName, m.labeller.GetCellName(m.mastersSpec.CellTag))
 	metav1.SetMetaDataLabel(podMeta, consts.YTCellIDLabelName, m.cfgen.GetCellID(m.mastersSpec.CellTag))
@@ -838,7 +838,7 @@ func (m *Master) doServerSync(ctx context.Context) error {
 	if len(m.mastersSpec.HostAddresses) != 0 {
 		AddAffinity(statefulSet, m.getHostAddressLabel(), m.mastersSpec.HostAddresses)
 	}
-	return m.server.Sync(ctx)
+	return nil
 }
 
 func (m *Master) GetCypressPatch() ypatch.PatchSet {

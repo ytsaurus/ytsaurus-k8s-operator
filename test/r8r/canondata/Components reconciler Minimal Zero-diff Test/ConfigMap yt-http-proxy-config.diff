@@ -1,0 +1,18 @@
+--- base/ConfigMap yt-http-proxy-config.yson
++++ test/ConfigMap yt-http-proxy-config.yson
+@@ -100,7 +100,7 @@
+ metadata:
+   annotations:
+     ytsaurus.tech/config-hash: <censored>
+-    ytsaurus.tech/observed-generation: "1"
++    ytsaurus.tech/observed-generation: "2"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-http-proxy
+@@ -118,5 +118,5 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "1"
++  resourceVersion: "2"
+ 

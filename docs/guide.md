@@ -76,10 +76,29 @@ eligibility is unknown or readiness is still pending, the current state may pers
 
 `UpdateBlocked` keeps the `ReadyToWork` condition true, just like `Running`.
 CHYT and SPYT releases are initialized in both of these states.
+
 If some components are allowed by the update plan, the operator updates that subset
 before reporting any remaining blocked work. Maintenance also participates in these
 checks: changing its shutdown setting can require an update or reconfiguration
 before reaching `Maintenance` or returning to `Running`.
+
+The operator uses saved observed generation to skip rebuilding unchanged instances.
+A new generation triggers resource generation and comparison of the instance hash.
+Changed hashes require an update allowed by the update plan.
+
+Replica changes can still be reconciled while that update is blocked.
+Also the update plan permits recovery of missing generated resources.
+The pod template and instance ConfigMaps are preserved during that repair.
+
+If the workload itself or a required instance ConfigMap is missing,
+recovery is treated as initialization and uses the current spec.
+Recovery can therefore apply the current desired configuration
+when the previous workload or configuration has been deleted.
+
+Manual edits to generated workload resources (StatefulSets and Deployments) are
+intentionally preserved while their observed inputs remain unchanged.
+Changes to the spec or resource repairs can replace those edits.
+Remove the `ytsaurus.tech/instance-hash` annotation to revert edits via update.
 
 The transitions follow the [cluster reconciler](../controllers/ytsaurus_controller.go)
 and the [update flow](../controllers/update_flow_steps.go).

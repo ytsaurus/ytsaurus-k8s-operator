@@ -172,7 +172,7 @@ func TestExecNodeUnisolatedJobResources(t *testing.T) {
 			proxy := apiproxy.NewYtsaurus(&ytsaurus, nil, nil, nil)
 			en := NewExecNode(cfgen, proxy, nil, execSpec, nil)
 
-			require.NoError(t, en.doBuildBase())
+			require.NoError(t, en.configureStatefulSet(en.server.buildStatefulSet()))
 
 			podSpec := en.server.buildStatefulSet().Spec.Template.Spec
 			require.Len(t, podSpec.Containers, 1)

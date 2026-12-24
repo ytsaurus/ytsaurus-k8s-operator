@@ -17,6 +17,9 @@ const (
 	// Version of overrides observed at the time of generation.
 	ConfigOverridesVersionAnnotationName = "ytsaurus.tech/config-overrides-version"
 
+	// Observed generation of the RemoteYtsaurus supplying cluster configuration.
+	ClusterGenerationAnnotationName = "ytsaurus.tech/cluster-generation"
+
 	// Config hash is computed from configmap data.
 	ConfigHashAnnotationName = "ytsaurus.tech/config-hash"
 
@@ -29,6 +32,7 @@ const (
 	InstanceHashAnnotationName = "ytsaurus.tech/instance-hash"
 
 	// Observed generation of owner resource at the time of last update.
+	// An explicitly empty value marks a deferred instance update and is preserved by object sync.
 	ObservedGenerationAnnotationName = "ytsaurus.tech/observed-generation"
 
 	YTOperatorInstanceLabelName = "ytsaurus.tech/operator-instance"

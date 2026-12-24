@@ -19,7 +19,7 @@ metadata:
     kind: Ytsaurus
     name: test-ytsaurus
     uid: ""
-  resourceVersion: "3"
+  resourceVersion: "4"
 spec:
   ports:
   - name: ytsaurus-metrics

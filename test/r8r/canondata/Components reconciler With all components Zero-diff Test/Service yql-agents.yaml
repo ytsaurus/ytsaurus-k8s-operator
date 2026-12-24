@@ -1,7 +1,7 @@
 metadata:
   annotations:
     extra-pod-annotation: "true"
-    ytsaurus.tech/observed-generation: "1"
+    ytsaurus.tech/observed-generation: "2"
   generation: 1
   labels:
     app.kubernetes.io/component: yt-yql-agent
@@ -19,7 +19,7 @@ metadata:
     kind: Ytsaurus
     name: test-ytsaurus
     uid: ""
-  resourceVersion: "1"
+  resourceVersion: "2"
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
