@@ -2,10 +2,10 @@ package components
 
 import (
 	"context"
-	"log"
 
 	"k8s.io/utils/ptr"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
@@ -34,35 +34,11 @@ type baseExecNode struct {
 }
 
 func (n *baseExecNode) Fetch(ctx context.Context) error {
-	return resources.Fetch(ctx, n.server, n.sidecarConfig)
+	return n.server.Fetch(ctx)
 }
 
-func (n *baseExecNode) Exists() bool {
-	return resources.Exists(n.server, n.sidecarConfig)
-}
-
-func (n *baseExecNode) NeedSync() bool {
-	updating := n.IsUpdatingResources()
-	return n.server.needSync(updating) || (updating && n.sidecarConfigNeedsReload())
-}
-
-func (n *baseExecNode) NeedUpdate() ComponentStatus {
-	if update := n.server.needUpdate(); update.IsNeedUpdate() {
-		return update
-	}
-	if n.sidecarConfigNeedsReload() {
-		return ComponentStatusNeedUpdate("sidecar config update")
-	}
-	return ComponentStatusReady()
-}
-
-func (n *baseExecNode) doBuildBase() error {
-	statefulSet := n.server.buildStatefulSet()
+func (n *baseExecNode) configureStatefulSet(statefulSet *appsv1.StatefulSet) error {
 	podSpec := &statefulSet.Spec.Template.Spec
-
-	if len(podSpec.Containers) != 1 {
-		log.Panicf("Number of exec node containers is expected to be 1, actual %v", len(podSpec.Containers))
-	}
 
 	if err := AddInitContainersToPodSpec(n.spec.InitContainers, podSpec); err != nil {
 		return err
@@ -138,12 +114,6 @@ func (n *baseExecNode) doBuildBase() error {
 		}
 	} else {
 		n.jobHTTPSCertificateSecret.AddVolumeMount(&podSpec.Containers[0])
-	}
-
-	if n.sidecarConfig != nil {
-		if _, err := n.sidecarConfig.Build(); err != nil {
-			return err
-		}
 	}
 
 	return nil
@@ -246,19 +216,9 @@ func (n *baseExecNode) addCRIServiceSidecar(cri *ytconfig.CRIConfigGenerator, po
 func (n *baseExecNode) doSyncBase(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
 	if !dry {
-		if err = n.sidecarConfig.checkOverwrite(); err == nil {
-			err = resources.Sync(ctx, n.server, n.sidecarConfig)
-		}
+		err = n.server.Sync(ctx)
 	}
 	return ComponentStatusWaitingFor("components"), err
-}
-
-func (n *baseExecNode) sidecarConfigNeedsReload() bool {
-	if n.sidecarConfig == nil {
-		return false
-	}
-	configStatus, err := n.sidecarConfig.needReload()
-	return err == nil && configStatus.IsNeedUpdate()
 }
 
 func NewJobsSidecarConfig(

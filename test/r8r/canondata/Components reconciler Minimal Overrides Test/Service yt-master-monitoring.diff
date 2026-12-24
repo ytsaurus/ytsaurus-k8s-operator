@@ -1,0 +1,19 @@
+--- base/Service yt-master-monitoring.yson
++++ test/Service yt-master-monitoring.yson
+@@ -1,6 +1,6 @@
+ metadata:
+   annotations:
+-    ytsaurus.tech/observed-generation: "3"
++    ytsaurus.tech/observed-generation: "4"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-master
+@@ -19,7 +19,7 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "4"
++  resourceVersion: "5"
+ spec:
+   ports:
+   - name: ytsaurus-metrics

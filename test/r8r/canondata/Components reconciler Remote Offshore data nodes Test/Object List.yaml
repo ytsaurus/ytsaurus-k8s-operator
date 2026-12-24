@@ -1,4 +1,5 @@
 - annotations:
+    ytsaurus.tech/cluster-generation: "1"
     ytsaurus.tech/instance-hash: <censored>
     ytsaurus.tech/observed-generation: "1"
   generation: 1

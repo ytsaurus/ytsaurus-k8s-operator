@@ -59,7 +59,7 @@ func TestStrawberryControllerBuildDeploymentResources(t *testing.T) {
 			cfgen := ytconfig.NewGenerator(&ytsaurus, "cluster.local")
 			proxy := apiproxy.NewYtsaurus(&ytsaurus, nil, nil, nil)
 			strawberry := NewStrawberryController(cfgen, proxy, nil, nil, nil)
-			strawberry.buildDeployment()
+			strawberry.configureDeployment(strawberry.microservice.buildDeployment())
 
 			podSpec := strawberry.microservice.buildDeployment().Spec.Template.Spec
 			require.Len(t, podSpec.Containers, 1)

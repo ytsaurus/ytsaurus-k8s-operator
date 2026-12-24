@@ -248,6 +248,11 @@ func (cm *ComponentManager) FetchStatus(ctx context.Context) error {
 		var status components.ComponentStatus
 		if cm.ytsaurus.IsReadyToUpdate() {
 			status = component.NeedUpdate()
+			if status.IsReady() {
+				if err := component.SyncObservedGeneration(ctx); err != nil {
+					return fmt.Errorf("failed to acknowledge component %s generation: %w", component.GetFullName(), err)
+				}
+			}
 		}
 		if !status.IsNeedUpdate() {
 			status, err = component.Sync(ctx, true)

@@ -3,6 +3,7 @@ package components
 import (
 	"context"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 
@@ -22,8 +23,7 @@ type HttpProxy struct {
 	master           Component
 	balancingService *resources.HTTPService
 
-	role        string
-	httpsSecret *resources.TLSSecret
+	role string
 }
 
 func NewHTTPProxy(
@@ -92,6 +92,11 @@ func NewHTTPProxy(
 			consts.HTTPSSecretVolumeName,
 			consts.HTTPSSecretMountPoint)
 	}
+	srv.configureStatefulSet = func(statefulSet *appsv1.StatefulSet) error {
+		httpsSecret.AddVolume(&statefulSet.Spec.Template.Spec)
+		httpsSecret.AddVolumeMount(&statefulSet.Spec.Template.Spec.Containers[0])
+		return nil
+	}
 
 	balancingService := resources.NewHTTPService(
 		cfgen.GetHTTPProxiesServiceName(spec.Role),
@@ -116,7 +121,6 @@ func NewHTTPProxy(
 		master:           masterReconciler,
 		serviceType:      spec.ServiceType,
 		role:             spec.Role,
-		httpsSecret:      httpsSecret,
 		balancingService: balancingService,
 	}
 }
@@ -130,12 +134,6 @@ func (hp *HttpProxy) Fetch(ctx context.Context) error {
 
 func (hp *HttpProxy) Sync(ctx context.Context, dry bool) (ComponentStatus, error) {
 	var err error
-
-	if !dry && hp.httpsSecret != nil {
-		statefulSet := hp.server.buildStatefulSet()
-		hp.httpsSecret.AddVolume(&statefulSet.Spec.Template.Spec)
-		hp.httpsSecret.AddVolumeMount(&statefulSet.Spec.Template.Spec.Containers[0])
-	}
 
 	if hp.ytsaurus.GetClusterState() == ytv1.ClusterStateUpdating {
 		if status, err := dispatchComponentUpdate(ctx, hp.ytsaurus, hp, &hp.component, hp.server, dry); status != nil {

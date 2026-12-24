@@ -8,6 +8,158 @@
     namespace: ytsaurus-components
     resourceVersion: "31"
   lastTimestamp: null
+  message: Updated YT object ms (*v1.StatefulSet)
+  metadata:
+    namespace: ytsaurus-components
+  reason: Reconciliation
+  reportingComponent: ytsaurus
+  reportingInstance: ""
+  source:
+    component: ytsaurus
+  type: Normal
+- count: 1
+  eventTime: null
+  firstTimestamp: null
+  involvedObject:
+    apiVersion: cluster.ytsaurus.tech/v1
+    kind: Ytsaurus
+    name: test-ytsaurus
+    namespace: ytsaurus-components
+    resourceVersion: "31"
+  lastTimestamp: null
+  message: Updated YT object yt-master-config (*v1.ConfigMap)
+  metadata:
+    namespace: ytsaurus-components
+  reason: Reconciliation
+  reportingComponent: ytsaurus
+  reportingInstance: ""
+  source:
+    component: ytsaurus
+  type: Normal
+- count: 1
+  eventTime: null
+  firstTimestamp: null
+  involvedObject:
+    apiVersion: cluster.ytsaurus.tech/v1
+    kind: Ytsaurus
+    name: test-ytsaurus
+    namespace: ytsaurus-components
+    resourceVersion: "31"
+  lastTimestamp: null
+  message: Updated YT object masters (*v1.Service)
+  metadata:
+    namespace: ytsaurus-components
+  reason: Reconciliation
+  reportingComponent: ytsaurus
+  reportingInstance: ""
+  source:
+    component: ytsaurus
+  type: Normal
+- count: 1
+  eventTime: null
+  firstTimestamp: null
+  involvedObject:
+    apiVersion: cluster.ytsaurus.tech/v1
+    kind: Ytsaurus
+    name: test-ytsaurus
+    namespace: ytsaurus-components
+    resourceVersion: "31"
+  lastTimestamp: null
+  message: Updated YT object yt-master-monitoring (*v1.Service)
+  metadata:
+    namespace: ytsaurus-components
+  reason: Reconciliation
+  reportingComponent: ytsaurus
+  reportingInstance: ""
+  source:
+    component: ytsaurus
+  type: Normal
+- count: 1
+  eventTime: null
+  firstTimestamp: null
+  involvedObject:
+    apiVersion: cluster.ytsaurus.tech/v1
+    kind: Ytsaurus
+    name: test-ytsaurus
+    namespace: ytsaurus-components
+    resourceVersion: "31"
+  lastTimestamp: null
+  message: Updated YT object hp (*v1.StatefulSet)
+  metadata:
+    namespace: ytsaurus-components
+  reason: Reconciliation
+  reportingComponent: ytsaurus
+  reportingInstance: ""
+  source:
+    component: ytsaurus
+  type: Normal
+- count: 1
+  eventTime: null
+  firstTimestamp: null
+  involvedObject:
+    apiVersion: cluster.ytsaurus.tech/v1
+    kind: Ytsaurus
+    name: test-ytsaurus
+    namespace: ytsaurus-components
+    resourceVersion: "31"
+  lastTimestamp: null
+  message: Updated YT object yt-http-proxy-config (*v1.ConfigMap)
+  metadata:
+    namespace: ytsaurus-components
+  reason: Reconciliation
+  reportingComponent: ytsaurus
+  reportingInstance: ""
+  source:
+    component: ytsaurus
+  type: Normal
+- count: 1
+  eventTime: null
+  firstTimestamp: null
+  involvedObject:
+    apiVersion: cluster.ytsaurus.tech/v1
+    kind: Ytsaurus
+    name: test-ytsaurus
+    namespace: ytsaurus-components
+    resourceVersion: "31"
+  lastTimestamp: null
+  message: Updated YT object http-proxies (*v1.Service)
+  metadata:
+    namespace: ytsaurus-components
+  reason: Reconciliation
+  reportingComponent: ytsaurus
+  reportingInstance: ""
+  source:
+    component: ytsaurus
+  type: Normal
+- count: 1
+  eventTime: null
+  firstTimestamp: null
+  involvedObject:
+    apiVersion: cluster.ytsaurus.tech/v1
+    kind: Ytsaurus
+    name: test-ytsaurus
+    namespace: ytsaurus-components
+    resourceVersion: "31"
+  lastTimestamp: null
+  message: Updated YT object yt-http-proxy-monitoring (*v1.Service)
+  metadata:
+    namespace: ytsaurus-components
+  reason: Reconciliation
+  reportingComponent: ytsaurus
+  reportingInstance: ""
+  source:
+    component: ytsaurus
+  type: Normal
+- count: 1
+  eventTime: null
+  firstTimestamp: null
+  involvedObject:
+    apiVersion: cluster.ytsaurus.tech/v1
+    kind: Ytsaurus
+    name: test-ytsaurus
+    namespace: ytsaurus-components
+    resourceVersion: "31"
+  lastTimestamp: null
   message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
     "ytserver-discovery.yaml"
   metadata:
@@ -33,45 +185,6 @@
   metadata:
     namespace: ytsaurus-components
   reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "31"
-  lastTimestamp: null
-  message: |
-    Config ytserver-discovery.yson needs reload. Diff:
-    --- old/ytserver-discovery.yson
-    +++ new/ytserver-discovery.yson
-    @@ -78,4 +78,16 @@
-                 "ds-0.discovery.ytsaurus-components.svc.cluster.local:9020";
-             ];
-         };
-    +    "override_yaml"={
-    +        bool=%true;
-    +        float=0.500000;
-    +        number=1;
-    +        string=str;
-    +    };
-    +    "override_yson"={
-    +        bool=%true;
-    +        number=1;
-    +        float=0.500000;
-    +        string=str;
-    +    };
-     }
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
   reportingComponent: ytsaurus
   reportingInstance: ""
   source:
@@ -184,183 +297,7 @@
     namespace: ytsaurus-components
     resourceVersion: "33"
   lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yaml"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "33"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yson"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "33"
-  lastTimestamp: null
   message: Updated YT object ds (*v1.StatefulSet)
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "33"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yaml"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "33"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yson"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "33"
-  lastTimestamp: null
-  message: |
-    Config ytserver-discovery.yson needs reload. Diff:
-    --- old/ytserver-discovery.yson
-    +++ new/ytserver-discovery.yson
-    @@ -78,4 +78,16 @@
-                 "ds-0.discovery.ytsaurus-components.svc.cluster.local:9020";
-             ];
-         };
-    +    "override_yaml"={
-    +        bool=%true;
-    +        float=0.500000;
-    +        number=1;
-    +        string=str;
-    +    };
-    +    "override_yson"={
-    +        bool=%true;
-    +        number=1;
-    +        float=0.500000;
-    +        string=str;
-    +    };
-     }
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "33"
-  lastTimestamp: null
-  message: Updated YT object yt-discovery-config (*v1.ConfigMap)
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "33"
-  lastTimestamp: null
-  message: Updated YT object discovery (*v1.Service)
-  metadata:
-    namespace: ytsaurus-components
-  reason: Reconciliation
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "33"
-  lastTimestamp: null
-  message: Updated YT object yt-discovery-monitoring (*v1.Service)
   metadata:
     namespace: ytsaurus-components
   reason: Reconciliation
@@ -457,46 +394,6 @@
     namespace: ytsaurus-components
     resourceVersion: "36"
   lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yaml"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "36"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yson"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "36"
-  lastTimestamp: null
   message: 'Update flow starting with WaitingForPodsCreation, for updating components:
     {ds}, pending: {ds}, blocked: , started: '
   metadata:
@@ -521,86 +418,6 @@
   metadata:
     namespace: ytsaurus-components
   reason: Update
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "36"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yaml"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "36"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yson"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "36"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yaml"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "36"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yson"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
   reportingComponent: ytsaurus
   reportingInstance: ""
   source:
@@ -715,6 +532,64 @@
     namespace: ytsaurus-components
     resourceVersion: "36"
   lastTimestamp: null
+  message: |
+    Config ytserver-discovery.yson needs reload. Diff:
+    --- old/ytserver-discovery.yson
+    +++ new/ytserver-discovery.yson
+    @@ -78,4 +78,16 @@
+                 "ds-0.discovery.ytsaurus-components.svc.cluster.local:9020";
+             ];
+         };
+    +    "override_yaml"={
+    +        bool=%true;
+    +        float=0.500000;
+    +        number=1;
+    +        string=str;
+    +    };
+    +    "override_yson"={
+    +        bool=%true;
+    +        number=1;
+    +        float=0.500000;
+    +        string=str;
+    +    };
+     }
+  metadata:
+    namespace: ytsaurus-components
+  reason: Reconciliation
+  reportingComponent: ytsaurus
+  reportingInstance: ""
+  source:
+    component: ytsaurus
+  type: Normal
+- count: 1
+  eventTime: null
+  firstTimestamp: null
+  involvedObject:
+    apiVersion: cluster.ytsaurus.tech/v1
+    kind: Ytsaurus
+    name: test-ytsaurus
+    namespace: ytsaurus-components
+    resourceVersion: "36"
+  lastTimestamp: null
+  message: Updated YT object yt-discovery-config (*v1.ConfigMap)
+  metadata:
+    namespace: ytsaurus-components
+  reason: Reconciliation
+  reportingComponent: ytsaurus
+  reportingInstance: ""
+  source:
+    component: ytsaurus
+  type: Normal
+- count: 1
+  eventTime: null
+  firstTimestamp: null
+  involvedObject:
+    apiVersion: cluster.ytsaurus.tech/v1
+    kind: Ytsaurus
+    name: test-ytsaurus
+    namespace: ytsaurus-components
+    resourceVersion: "36"
+  lastTimestamp: null
   message: Updated YT object discovery (*v1.Service)
   metadata:
     namespace: ytsaurus-components
@@ -738,46 +613,6 @@
   metadata:
     namespace: ytsaurus-components
   reason: Reconciliation
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "37"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yaml"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "37"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yson"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
   reportingComponent: ytsaurus
   reportingInstance: ""
   source:
@@ -1023,132 +858,12 @@
     kind: Ytsaurus
     name: test-ytsaurus
     namespace: ytsaurus-components
-    resourceVersion: "42"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yaml"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "42"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yson"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "43"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yaml"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "43"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yson"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
     resourceVersion: "43"
   lastTimestamp: null
   message: Cluster state is Running
   metadata:
     namespace: ytsaurus-components
   reason: ClusterState
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "44"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yaml"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
-  reportingComponent: ytsaurus
-  reportingInstance: ""
-  source:
-    component: ytsaurus
-  type: Normal
-- count: 1
-  eventTime: null
-  firstTimestamp: null
-  involvedObject:
-    apiVersion: cluster.ytsaurus.tech/v1
-    kind: Ytsaurus
-    name: test-ytsaurus
-    namespace: ytsaurus-components
-    resourceVersion: "44"
-  lastTimestamp: null
-  message: Applied configmap/yt-discovery-config "ytserver-discovery.yson" override
-    "ytserver-discovery.yson"
-  metadata:
-    namespace: ytsaurus-components
-  reason: Override
   reportingComponent: ytsaurus
   reportingInstance: ""
   source:

@@ -19,6 +19,7 @@
     uid: ""
   resourceVersion: "1"
 - annotations:
+    ytsaurus.tech/config-overrides-version: "1"
     ytsaurus.tech/instance-hash: <censored>
     ytsaurus.tech/observed-generation: "1"
   generation: 1
@@ -40,6 +41,7 @@
     uid: ""
   resourceVersion: "1"
 - annotations:
+    ytsaurus.tech/config-overrides-version: "1"
     ytsaurus.tech/instance-hash: <censored>
     ytsaurus.tech/observed-generation: "1"
   generation: 1
@@ -81,6 +83,7 @@
     uid: ""
   resourceVersion: "1"
 - annotations:
+    ytsaurus.tech/config-overrides-version: "1"
     ytsaurus.tech/instance-hash: <censored>
     ytsaurus.tech/observed-generation: "1"
   generation: 1
@@ -162,6 +165,7 @@
     uid: ""
   resourceVersion: "2"
 - annotations:
+    ytsaurus.tech/config-overrides-version: "1"
     ytsaurus.tech/instance-hash: <censored>
     ytsaurus.tech/observed-generation: "1"
   generation: 1

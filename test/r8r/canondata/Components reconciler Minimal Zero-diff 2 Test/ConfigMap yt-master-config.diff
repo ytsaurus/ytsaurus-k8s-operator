@@ -1,0 +1,18 @@
+--- base/ConfigMap yt-master-config.yson
++++ test/ConfigMap yt-master-config.yson
+@@ -161,7 +161,7 @@
+ metadata:
+   annotations:
+     ytsaurus.tech/config-hash: <censored>
+-    ytsaurus.tech/observed-generation: "2"
++    ytsaurus.tech/observed-generation: "3"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-master
+@@ -179,5 +179,5 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "2"
++  resourceVersion: "3"
+ 

@@ -278,6 +278,17 @@ func (h *ConfigMapBuilder) setAnnotation(ann, value string) {
 	metav1.SetMetaDataAnnotation(&h.configMap.NewObject().ObjectMeta, ann, value)
 }
 
+// isCurrent checks the observed inputs without regenerating the configuration.
+// Overrides can change independently of the owner's generation.
+func (h *ConfigMapBuilder) isCurrent() bool {
+	if !h.Exists() || !h.configMap.IsUpdated() ||
+		h.getAnnotation(consts.ConfigOverridesVersionAnnotationName) != h.overridesMap.ResourceVersion {
+		return false
+	}
+	hash, err := resources.Hash(h.configMap.OldObject().Data)
+	return err == nil && hash == h.getAnnotation(consts.ConfigHashAnnotationName)
+}
+
 func (h *ConfigMapBuilder) needReload() (ComponentStatus, error) {
 	for _, descriptor := range h.generators {
 		newConfig, err := h.getConfig(descriptor)
@@ -343,7 +354,8 @@ func (h *ConfigMapBuilder) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if h.Exists() && !status.IsNeedUpdate() {
+	if h.Exists() && !status.IsNeedUpdate() &&
+		(h.isCurrent() || h.apiProxy.GetForeignController(h.configMap.OldObject()) != nil) {
 		return nil
 	}
 	if err := h.checkOverwrite(); err != nil {

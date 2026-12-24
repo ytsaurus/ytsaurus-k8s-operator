@@ -2,7 +2,6 @@ package components
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -28,8 +27,9 @@ type microservice interface {
 	resources.Syncable
 	podsManager
 
-	needSync() bool
+	needSync(updating bool) bool
 	needUpdate() ComponentStatus
+	syncObservedGeneration(ctx context.Context) error
 
 	getImage() string
 	getImageHeaterTarget() *ImageHeaterTarget
@@ -52,8 +52,12 @@ type microserviceImpl struct {
 	tolerations  []corev1.Toleration
 	nodeSelector map[string]string
 
-	builtDeployment *appsv1.Deployment
-	builtService    *corev1.Service
+	builtDeployment     *appsv1.Deployment
+	builtService        *corev1.Service
+	configureDeployment func(*appsv1.Deployment)
+	serviceType         corev1.ServiceType
+	prepared            bool
+	prepareErr          error
 }
 
 func newMicroservice(
@@ -65,7 +69,7 @@ func newMicroservice(
 	deploymentName, serviceName string,
 	tolerations []corev1.Toleration,
 	nodeSelector map[string]string,
-) microservice {
+) *microserviceImpl {
 	configs := NewConfigMapBuilder(
 		labeller,
 		ytsaurus,
@@ -96,6 +100,7 @@ func newMicroservice(
 			nodeSelector,
 		),
 		configs:      configs,
+		serviceType:  corev1.ServiceTypeClusterIP,
 		tolerations:  tolerations,
 		nodeSelector: nodeSelector,
 	}
@@ -105,39 +110,50 @@ func (m *microserviceImpl) isUpdateBlocked() bool {
 	if m.ytsaurus.IsInitializing() || m.ytsaurus.IsUpdating() || !m.deployment.Exists() || !m.configs.Exists() {
 		return false
 	}
-	if !m.podsImageCorrespondsToSpec() {
-		return true
-	}
-	status, err := m.configs.needReload()
-	return err == nil && status.IsNeedUpdate()
+	// Sync has prepared the instance; missing Services must not bypass update restrictions.
+	return m.deployment.IsAnnotationChanged(consts.InstanceHashAnnotationName)
 }
 
 func (m *microserviceImpl) Sync(ctx context.Context) error {
-	if m.isUpdateBlocked() {
-		_ = m.buildService()
-		old := m.deployment.OldObject().DeepCopy()
-		d := m.deployment.Build()
-		d.ObjectMeta.Annotations = old.Annotations
-		d.Spec = old.Spec
-		d.Spec.Replicas = ptr.To(m.getInstanceCount())
-		return resources.Sync(ctx, m.deployment, m.service)
+	if err := m.prepareResources(); err != nil {
+		return err
 	}
+	if m.isUpdateBlocked() {
+		old := m.deployment.OldObject()
+		d := old.DeepCopy()
+		d.Spec.Replicas = ptr.To(m.getInstanceCount())
+		metav1.SetMetaDataAnnotation(&d.ObjectMeta, consts.ObservedGenerationAnnotationName, "")
+		if err := m.ytsaurus.SyncObject(ctx, old, d); err != nil {
+			return err
+		}
+		return m.service.Sync(ctx)
+	}
+	return resources.Sync(ctx, m.deployment, m.configs, m.service)
+}
+
+func (m *microserviceImpl) prepareResources() error {
+	if !m.prepared {
+		m.prepared = true
+		m.prepareErr = m.buildResources()
+	}
+	return m.prepareErr
+}
+
+func (m *microserviceImpl) buildResources() error {
 	cm, err := m.configs.Build()
 	if err != nil {
 		return err
 	}
-	_ = m.buildDeployment()
+	d := m.buildDeployment()
+	if version := m.configs.overridesMap.ResourceVersion; version != "" {
+		metav1.SetMetaDataAnnotation(&d.ObjectMeta, consts.ConfigOverridesVersionAnnotationName, version)
+	}
+	if m.configureDeployment != nil {
+		m.configureDeployment(d)
+	}
 	_ = m.buildService()
-
-	if err := m.setConfigHash(cm); err != nil {
-		return err
-	}
-
-	if err := m.setInstanceHash(); err != nil {
-		return err
-	}
-
-	return resources.Sync(ctx, m.deployment, m.configs, m.service)
+	metav1.SetMetaDataAnnotation(&d.Spec.Template.ObjectMeta, consts.ConfigHashAnnotationName, cm.Annotations[consts.ConfigHashAnnotationName])
+	return m.setInstanceHash()
 }
 
 func (m *microserviceImpl) Fetch(ctx context.Context) error {
@@ -154,6 +170,9 @@ func (m *microserviceImpl) getInstanceCount() int32 {
 
 func (m *microserviceImpl) setInstanceCount(instanceCount int32) {
 	m.instanceCount = instanceCount
+	if m.builtDeployment != nil {
+		m.builtDeployment.Spec.Replicas = ptr.To(instanceCount)
+	}
 }
 
 func (m *microserviceImpl) getMinReadyInstanceCount(margin int32) int32 {
@@ -164,15 +183,27 @@ func (m *microserviceImpl) listPods(ctx context.Context) ([]corev1.Pod, error) {
 	return m.deployment.ListPods(ctx)
 }
 
-func (m *microserviceImpl) needSync() bool {
+func (m *microserviceImpl) needSync(updating bool) bool {
 	if !m.Exists() || m.deployment.GetReplicas() != m.getInstanceCount() {
 		return true
 	}
-	if m.ytsaurus.IsUpdating() {
-		configStatus, err := m.configs.needReload()
-		return err == nil && configStatus.IsNeedUpdate()
+	if m.instanceCurrent() {
+		return false
 	}
-	return false
+	return !m.needUpdate().IsNeedUpdate() || updating
+}
+
+func (m *microserviceImpl) syncObservedGeneration(ctx context.Context) error {
+	if m.instanceCurrent() || m.deployment.GetReplicas() != m.getInstanceCount() {
+		return nil
+	}
+	if status := m.needUpdate(); !status.IsReady() {
+		return nil
+	}
+	if err := m.Sync(ctx); err != nil {
+		return err
+	}
+	return m.Fetch(ctx)
 }
 
 func (m *microserviceImpl) buildDeployment() *appsv1.Deployment {
@@ -198,16 +229,6 @@ func (m *microserviceImpl) rebuildDeployment() *appsv1.Deployment {
 	return m.builtDeployment
 }
 
-func (m *microserviceImpl) setConfigHash(cm *corev1.ConfigMap) error {
-	configHash := cm.Annotations[consts.ConfigHashAnnotationName]
-	if configHash == "" {
-		return fmt.Errorf("config hash is not found for %v", cm.Name)
-	}
-	// Propagate config hash from configmap to pod template to trigger restart when needed.
-	metav1.SetMetaDataAnnotation(&m.builtDeployment.Spec.Template.ObjectMeta, consts.ConfigHashAnnotationName, configHash)
-	return nil
-}
-
 func (m *microserviceImpl) setInstanceHash() error {
 	instanceHash, err := resources.Hash(&m.builtDeployment.Spec.Template)
 	if err != nil {
@@ -220,6 +241,7 @@ func (m *microserviceImpl) setInstanceHash() error {
 func (m *microserviceImpl) buildService() *corev1.Service {
 	if m.builtService == nil {
 		m.builtService = m.service.Build()
+		m.builtService.Spec.Type = m.serviceType
 	}
 	return m.builtService
 }
@@ -233,11 +255,14 @@ func (m *microserviceImpl) needUpdate() ComponentStatus {
 	if !m.Exists() {
 		return ComponentStatusPending("init")
 	}
-	if !m.podsImageCorrespondsToSpec() {
-		return ComponentStatusNeedUpdate("image update")
+	if m.instanceCurrent() {
+		return ComponentStatusReady()
 	}
-	if status, err := m.configs.needReload(); err == nil && status.IsNeedUpdate() {
-		return status
+	if err := m.prepareResources(); err != nil {
+		return ComponentStatusBlocked("Cannot build instance resources: %v", err)
+	}
+	if m.deployment.IsAnnotationChanged(consts.InstanceHashAnnotationName) {
+		return ComponentStatusNeedUpdate("instance specification changed")
 	}
 	return ComponentStatusReady()
 }
@@ -246,15 +271,19 @@ func (m *microserviceImpl) getPodAnnotation(name string) string {
 	return m.deployment.OldObject().Spec.Template.Annotations[name]
 }
 
-func (m *microserviceImpl) podsImageCorrespondsToSpec() bool {
-	return m.deployment.OldObject().Spec.Template.Spec.Containers[0].Image == m.image
+func (m *microserviceImpl) instanceCurrent() bool {
+	return m.deployment.IsUpdated() &&
+		m.deployment.OldObject().Annotations[consts.InstanceHashAnnotationName] != "" &&
+		(instanceConfigs{m.configs}).current(m.getPodAnnotation(consts.ConfigHashAnnotationName),
+			m.deployment.OldObject().Annotations[consts.ConfigOverridesVersionAnnotationName])
 }
 
 func (m *microserviceImpl) removePods(ctx context.Context) error {
-	m.builtDeployment = m.deployment.Build()
-	m.builtDeployment.Spec = m.deployment.OldObject().Spec
-	m.builtDeployment.Spec.Replicas = ptr.To(int32(0))
-	return m.Sync(ctx)
+	old := m.deployment.OldObject()
+	d := old.DeepCopy()
+	d.Spec.Replicas = ptr.To(int32(0))
+	metav1.SetMetaDataAnnotation(&d.ObjectMeta, consts.ObservedGenerationAnnotationName, "")
+	return m.ytsaurus.SyncObject(ctx, old, d)
 }
 
 func (m *microserviceImpl) getImage() string {
