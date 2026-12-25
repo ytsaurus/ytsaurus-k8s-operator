@@ -607,19 +607,6 @@ type RPCProxiesSpec struct {
 	Transport RPCTransportSpec `json:"transport,omitempty"`
 }
 
-type TCPProxiesSpec struct {
-	InstanceSpec `json:",inline"`
-	ServiceType  *corev1.ServiceType `json:"serviceType,omitempty"`
-	//+kubebuilder:default:=32000
-	MinPort int32 `json:"minPort"`
-	// Number of ports to allocate for balancing service.
-	//+kubebuilder:default:=20
-	PortCount int32 `json:"portCount"`
-	//+kubebuilder:default:=default
-	//+kubebuilder:validation:MinLength:=1
-	Role string `json:"role,omitempty"`
-}
-
 type KafkaProxiesSpec struct {
 	InstanceSpec `json:",inline"`
 	ServiceType  *corev1.ServiceType `json:"serviceType,omitempty"`
@@ -1143,7 +1130,6 @@ type YtsaurusSpec struct {
 	//+kubebuilder:validation:MinItems:=1
 	HTTPProxies  []HTTPProxiesSpec  `json:"httpProxies,omitempty"`
 	RPCProxies   []RPCProxiesSpec   `json:"rpcProxies,omitempty"`
-	TCPProxies   []TCPProxiesSpec   `json:"tcpProxies,omitempty"`
 	KafkaProxies []KafkaProxiesSpec `json:"kafkaProxies,omitempty"`
 	//+kubebuilder:validation:MinItems:=1
 	DataNodes        []DataNodesSpec       `json:"dataNodes,omitempty"`

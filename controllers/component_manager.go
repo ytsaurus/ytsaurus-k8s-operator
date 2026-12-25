@@ -123,14 +123,6 @@ func NewComponentManager(
 		allComponents = append(allComponents, rps...)
 	}
 
-	if len(resource.Spec.TCPProxies) > 0 {
-		var tps []components.Component
-		for _, tpSpec := range resource.Spec.TCPProxies {
-			tps = append(tps, components.NewTCPProxy(cfgen, ytsaurus, m, tpSpec))
-		}
-		allComponents = append(allComponents, tps...)
-	}
-
 	if len(resource.Spec.KafkaProxies) > 0 {
 		var kps []components.Component
 		for _, kpSpec := range resource.Spec.KafkaProxies {

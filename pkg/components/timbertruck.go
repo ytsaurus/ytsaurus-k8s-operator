@@ -380,9 +380,6 @@ func timbertruckLoggerSources(spec *ytv1.YtsaurusSpec) []timbertruckLoggerSource
 	for i := range spec.RPCProxies {
 		add(consts.RpcProxyType, spec.RPCProxies[i].Role, &spec.RPCProxies[i].InstanceSpec)
 	}
-	for i := range spec.TCPProxies {
-		add(consts.TcpProxyType, spec.TCPProxies[i].Role, &spec.TCPProxies[i].InstanceSpec)
-	}
 	for i := range spec.KafkaProxies {
 		add(consts.KafkaProxyType, spec.KafkaProxies[i].Role, &spec.KafkaProxies[i].InstanceSpec)
 	}

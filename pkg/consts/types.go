@@ -24,7 +24,6 @@ const (
 	StrawberryControllerType = ytv1.StrawberryControllerType
 	TabletNodeType           = ytv1.TabletNodeType
 	OffshoreDataGatewayType  = ytv1.OffshoreDataGatewayType
-	TcpProxyType             = ytv1.TcpProxyType
 	KafkaProxyType           = ytv1.KafkaProxyType
 	UIType                   = ytv1.UIType
 	YqlAgentType             = ytv1.YqlAgentType
@@ -63,7 +62,6 @@ var (
 		SchedulerType,
 		StrawberryControllerType,
 		TabletNodeType,
-		TcpProxyType,
 		KafkaProxyType,
 		YqlAgentType,
 		ClusterConnectionType,

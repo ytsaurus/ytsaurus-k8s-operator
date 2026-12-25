@@ -66,8 +66,6 @@ func ComponentLabel(component ComponentType) string {
 		return "yt-http-proxy"
 	case RpcProxyType:
 		return "yt-rpc-proxy"
-	case TcpProxyType:
-		return "yt-tcp-proxy"
 	case KafkaProxyType:
 		return "yt-kafka-proxy"
 	case QueueAgentType:

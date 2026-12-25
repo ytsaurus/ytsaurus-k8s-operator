@@ -386,23 +386,6 @@ func (r *ytsaurusValidator) validateRPCProxies(newYtsaurus *ytv1.Ytsaurus) Resul
 	return results
 }
 
-func (r *ytsaurusValidator) validateTCPProxies(newYtsaurus *ytv1.Ytsaurus) Results {
-	var results Results
-
-	tcpRoles := make(map[string]bool)
-	for i, rp := range newYtsaurus.Spec.TCPProxies {
-		path := field.NewPath("spec").Child("tcpProxies").Index(i)
-		if _, exists := tcpRoles[rp.Role]; exists {
-			results.Error(field.Duplicate(path.Child("role"), rp.Role))
-		}
-		tcpRoles[rp.Role] = true
-
-		results.Append(r.validateInstanceSpec(rp.InstanceSpec, &newYtsaurus.Spec.CommonSpec, path))
-	}
-
-	return results
-}
-
 func (r *ytsaurusValidator) validateDataNodes(newYtsaurus *ytv1.Ytsaurus) Results {
 	var results Results
 
@@ -1148,7 +1131,6 @@ func (r *ytsaurusValidator) validateYtsaurus(ctx context.Context, newYtsaurus, o
 	results.Append(r.validateMasterCaches(newYtsaurus))
 	results.Append(r.validateHTTPProxies(newYtsaurus))
 	results.Append(r.validateRPCProxies(newYtsaurus))
-	results.Append(r.validateTCPProxies(newYtsaurus))
 	results.Append(r.validateKafkaProxies(newYtsaurus))
 	results.Append(r.validateDataNodes(newYtsaurus))
 	results.Append(r.validateExecNodes(newYtsaurus))
