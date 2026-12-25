@@ -43,7 +43,6 @@ const (
 	StrawberryControllerType ComponentType = "StrawberryController"
 	TabletBalancerType       ComponentType = "TabletBalancer"
 	TabletNodeType           ComponentType = "TabletNode"
-	TcpProxyType             ComponentType = "TcpProxy"
 	TimbertruckType          ComponentType = "Timbertruck"
 	UIType                   ComponentType = "UI"
 	YqlAgentType             ComponentType = "YqlAgent"

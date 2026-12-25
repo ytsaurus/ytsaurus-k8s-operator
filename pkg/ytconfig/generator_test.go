@@ -614,16 +614,6 @@ func TestGetOffshoreDataGatewaysWithoutYtsaurusConfig(t *testing.T) {
 	canonize.Assert(t, cfg)
 }
 
-func TestGetTCPProxyConfig(t *testing.T) {
-	g := NewGenerator(getYtsaurusWithoutNodes(), testClusterDomain)
-	canonize.AssertStruct(t, "ytsaurus", g.ytsaurus)
-	spec := getTCPProxySpec()
-	canonize.AssertStruct(t, "tcp-proxy", spec)
-	cfg, err := g.GetTCPProxyConfig(spec)
-	require.NoError(t, err)
-	canonize.Assert(t, cfg)
-}
-
 func TestGetUIClustersConfig(t *testing.T) {
 	g := NewGenerator(getYtsaurusWithoutNodes(), testClusterDomain)
 	canonize.AssertStruct(t, "ytsaurus", g.ytsaurus)
@@ -965,7 +955,6 @@ func getYtsaurusWithoutNodes() *ytv1.Ytsaurus {
 	ytsaurus = withQueueAgent(ytsaurus)
 	ytsaurus = withStrawberry(ytsaurus)
 	ytsaurus = withScheduler(ytsaurus)
-	ytsaurus = withTCPProxies(ytsaurus)
 	ytsaurus = withKafkaProxies(ytsaurus)
 	ytsaurus = withUI(ytsaurus)
 	ytsaurus = withYQLAgent(ytsaurus)
@@ -1055,17 +1044,6 @@ func withMasterMonitoringPort(ytsaurus *ytv1.Ytsaurus) *ytv1.Ytsaurus {
 	ytsaurus.Spec.PrimaryMasters.MonitoringPort = ptr.To(int32(20010))
 	return ytsaurus
 }
-func withTCPProxies(ytsaurus *ytv1.Ytsaurus) *ytv1.Ytsaurus {
-	ytsaurus.Spec.TCPProxies = []ytv1.TCPProxiesSpec{
-		{
-			InstanceSpec: testBasicInstanceSpec,
-			MinPort:      10000,
-			PortCount:    20000,
-		},
-	}
-	return ytsaurus
-}
-
 func withKafkaProxies(ytsaurus *ytv1.Ytsaurus) *ytv1.Ytsaurus {
 	ytsaurus.Spec.KafkaProxies = []ytv1.KafkaProxiesSpec{
 		{
@@ -1261,15 +1239,6 @@ func getHTTPProxySpec() ytv1.HTTPProxiesSpec {
 
 func getRPCProxySpec() ytv1.RPCProxiesSpec {
 	return ytv1.RPCProxiesSpec{
-		InstanceSpec: ytv1.InstanceSpec{
-			InstanceCount: 3,
-		},
-		Role: "default",
-	}
-}
-
-func getTCPProxySpec() ytv1.TCPProxiesSpec {
-	return ytv1.TCPProxiesSpec{
 		InstanceSpec: ytv1.InstanceSpec{
 			InstanceCount: 3,
 		},

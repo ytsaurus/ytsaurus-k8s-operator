@@ -97,11 +97,6 @@ spec:
   tabletBalancers:
     instanceCount: 3
     resources: {}
-  tcpProxies:
-  - instanceCount: 3
-    minPort: 10000
-    portCount: 20000
-    resources: {}
   ui:
     image: dummy-ui-image
     odinBaseUrl: http://odin-webservice.odin.svc.cluster.local

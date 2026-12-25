@@ -171,23 +171,6 @@ var _ = Describe("Test for Ytsaurus webhooks", func() {
 			Expect(k8sClient.Create(ctx, ytsaurus)).Should(MatchError(ContainSubstring("spec.rpcProxies[1].role: Duplicate value: \"default\"")))
 		})
 
-		It("Should not accept a Ytsaurus resource with the same TCP proxies roles", func() {
-			ytsaurus.Spec.TCPProxies = []ytv1.TCPProxiesSpec{
-				{
-					InstanceSpec: ytv1.InstanceSpec{
-						InstanceCount: 1,
-					},
-				},
-				{
-					InstanceSpec: ytv1.InstanceSpec{
-						InstanceCount: 1,
-					},
-				},
-			}
-
-			Expect(k8sClient.Create(ctx, ytsaurus)).Should(MatchError(ContainSubstring("spec.tcpProxies[1].role: Duplicate value: \"default\"")))
-		})
-
 		It("Should not accept a Ytsaurus resource with the same HTTP proxies roles", func() {
 			ytsaurus.Spec.HTTPProxies = []ytv1.HTTPProxiesSpec{
 				{

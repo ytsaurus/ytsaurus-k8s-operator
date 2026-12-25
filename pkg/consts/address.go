@@ -58,8 +58,6 @@ const (
 	HTTPProxyChytHttpPort   = 8123
 	HTTPProxyChytHttpsPort  = 8443
 
-	TCPProxyMonitoringPort = 10017
-
 	QueryTrackerRPCPort        = 9028
 	QueryTrackerMonitoringPort = 10028
 

@@ -40,8 +40,6 @@ func ComponentServicePrefix(component ComponentType) string {
 		return "tablet-nodes"
 	case OffshoreDataGatewayType:
 		return "offshore-data-gateways"
-	case TcpProxyType:
-		return "tcp-proxies"
 	case KafkaProxyType:
 		return "kafka-proxies"
 	case YqlAgentType:
@@ -89,8 +87,6 @@ func GetServiceKebabCase(component ComponentType) string {
 		return "tablet-node"
 	case OffshoreDataGatewayType:
 		return "offshore-data-gateway"
-	case TcpProxyType:
-		return "tcp-proxy"
 	case KafkaProxyType:
 		return "kafka-proxy"
 	case YqlAgentType:
@@ -135,8 +131,6 @@ func GetStatefulSetPrefix(component ComponentType) string {
 		return "tnd"
 	case OffshoreDataGatewayType:
 		return "odg"
-	case TcpProxyType:
-		return "tp"
 	case KafkaProxyType:
 		return "kp"
 	case YqlAgentType:
