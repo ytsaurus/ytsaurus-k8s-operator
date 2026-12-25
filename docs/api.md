@@ -613,7 +613,6 @@ _Appears in:_
 | `StrawberryController` |  |
 | `TabletBalancer` |  |
 | `TabletNode` |  |
-| `TcpProxy` |  |
 | `Timbertruck` |  |
 | `UI` |  |
 | `YqlAgent` |  |
@@ -898,7 +897,6 @@ _Appears in:_
 - [RemoteExecNodesSpec](#remoteexecnodesspec)
 - [RemoteTabletNodesSpec](#remotetabletnodesspec)
 - [SchedulersSpec](#schedulersspec)
-- [TCPProxiesSpec](#tcpproxiesspec)
 - [TabletBalancerSpec](#tabletbalancerspec)
 - [TabletNodesSpec](#tabletnodesspec)
 - [YQLAgentSpec](#yqlagentspec)
@@ -1120,7 +1118,6 @@ _Appears in:_
 - [RemoteExecNodesSpec](#remoteexecnodesspec)
 - [RemoteTabletNodesSpec](#remotetabletnodesspec)
 - [SchedulersSpec](#schedulersspec)
-- [TCPProxiesSpec](#tcpproxiesspec)
 - [TabletBalancerSpec](#tabletbalancerspec)
 - [TabletNodesSpec](#tabletnodesspec)
 - [YQLAgentSpec](#yqlagentspec)
@@ -1178,7 +1175,6 @@ _Appears in:_
 - [RemoteExecNodesSpec](#remoteexecnodesspec)
 - [RemoteTabletNodesSpec](#remotetabletnodesspec)
 - [SchedulersSpec](#schedulersspec)
-- [TCPProxiesSpec](#tcpproxiesspec)
 - [TabletBalancerSpec](#tabletbalancerspec)
 - [TabletNodesSpec](#tabletnodesspec)
 - [YQLAgentSpec](#yqlagentspec)
@@ -1384,7 +1380,6 @@ _Appears in:_
 - [RemoteExecNodesSpec](#remoteexecnodesspec)
 - [RemoteTabletNodesSpec](#remotetabletnodesspec)
 - [SchedulersSpec](#schedulersspec)
-- [TCPProxiesSpec](#tcpproxiesspec)
 - [TabletBalancerSpec](#tabletbalancerspec)
 - [TabletNodesSpec](#tabletnodesspec)
 - [YQLAgentSpec](#yqlagentspec)
@@ -1735,7 +1730,6 @@ _Appears in:_
 - [RemoteExecNodesSpec](#remoteexecnodesspec)
 - [RemoteTabletNodesSpec](#remotetabletnodesspec)
 - [SchedulersSpec](#schedulersspec)
-- [TCPProxiesSpec](#tcpproxiesspec)
 - [TabletBalancerSpec](#tabletbalancerspec)
 - [TabletNodesSpec](#tabletnodesspec)
 - [YQLAgentSpec](#yqlagentspec)
@@ -2046,7 +2040,6 @@ _Appears in:_
 - [RemoteTabletNodesSpec](#remotetabletnodesspec)
 - [SchedulersSpec](#schedulersspec)
 - [StrawberryControllerSpec](#strawberrycontrollerspec)
-- [TCPProxiesSpec](#tcpproxiesspec)
 - [TabletBalancerSpec](#tabletbalancerspec)
 - [TabletNodesSpec](#tabletnodesspec)
 - [UISpec](#uispec)
@@ -2227,7 +2220,6 @@ _Appears in:_
 - [RemoteExecNodesSpec](#remoteexecnodesspec)
 - [RemoteTabletNodesSpec](#remotetabletnodesspec)
 - [SchedulersSpec](#schedulersspec)
-- [TCPProxiesSpec](#tcpproxiesspec)
 - [TabletBalancerSpec](#tabletbalancerspec)
 - [TabletNodesSpec](#tabletnodesspec)
 - [YQLAgentSpec](#yqlagentspec)
@@ -2849,7 +2841,6 @@ _Appears in:_
 - [RemoteExecNodesSpec](#remoteexecnodesspec)
 - [RemoteTabletNodesSpec](#remotetabletnodesspec)
 - [SchedulersSpec](#schedulersspec)
-- [TCPProxiesSpec](#tcpproxiesspec)
 - [TabletBalancerSpec](#tabletbalancerspec)
 - [TabletNodesSpec](#tabletnodesspec)
 - [YQLAgentSpec](#yqlagentspec)
@@ -2867,52 +2858,6 @@ _Appears in:_
 | `category` _string_ | Exactly one of category and categoriesFilter must be set. |  |  |
 | `categoriesFilter` _[CategoriesFilter](#categoriesfilter)_ | Filter for logs spanning several categories. Type must be set.<br />Exactly one of category and categoriesFilter must be set. |  |  |
 | `enableDelivery` _boolean_ | EnableDelivery turns on timbertruck delivery of this structured log to the cluster log storage.<br />Requires a timbertruck image to be configured (spec.timbertruck.image or, for masters, primaryMasters.timbertruck.image). |  |  |
-
-
-#### TCPProxiesSpec
-
-
-
-
-
-
-
-_Appears in:_
-- [YtsaurusSpec](#ytsaurusspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `podLabels` _object (keys:string, values:string)_ | Labels for instance pods. |  |  |
-| `podAnnotations` _object (keys:string, values:string)_ | Annotations for instance pods. |  |  |
-| `nodeSelector` _object (keys:string, values:string)_ | Node selector for instance and init job pods. |  |  |
-| `tolerations` _[Toleration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#toleration-v1-core) array_ | Tolerations for instance and init job pods. |  |  |
-| `runtimeClassName` _string_ | Runtime class for instance pods. |  |  |
-| `terminationGracePeriodSeconds` _integer_ | Optional duration in seconds the pod needs to terminate gracefully. Defaults to 30 seconds. |  |  |
-| `hostNetwork` _boolean_ | Use the host's network namespace. |  |  |
-| `setHostnameAsFqdn` _boolean_ | SetHostnameAsFQDN indicates whether to set the hostname as FQDN. | true |  |
-| `dnsPolicy` _[DNSPolicy](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#dnspolicy-v1-core)_ | DNSPolicy defines how DNS will be configured. |  |  |
-| `dnsConfig` _[PodDNSConfig](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#poddnsconfig-v1-core)_ | DNSConfig allows customizing the DNS settings. |  |  |
-| `image` _string_ | Overrides coreImage for component. |  |  |
-| `entrypointWrapper` _string array_ | Specifies wrapper for component container command. |  |  |
-| `volumes` _[Volume](#volume) array_ |  |  |  |
-| `volumeMounts` _[VolumeMount](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#volumemount-v1-core) array_ |  |  |  |
-| `readinessProbeParams` _[HealthcheckProbeParams](#healthcheckprobeparams)_ |  |  |  |
-| `resources` _[ResourceRequirements](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#resourcerequirements-v1-core)_ | Resources dedicated for component. Capacity is defined by requests, or limits for zero requests. |  |  |
-| `instanceCount` _integer_ | Desired count of replicas. Default: 0. | 0 | Minimum: 0 <br /> |
-| `minReadyInstanceCount` _integer_ | Required count of replicas. Defaulted and bounded by instanceCount. |  | Minimum: 0 <br /> |
-| `locations` _[LocationSpec](#locationspec) array_ |  |  |  |
-| `volumeClaimTemplates` _[EmbeddedPersistentVolumeClaim](#embeddedpersistentvolumeclaim) array_ |  |  |  |
-| `enableAntiAffinity` _boolean_ | Deprecated: use Affinity.PodAntiAffinity instead. |  |  |
-| `monitoringPort` _integer_ |  |  |  |
-| `metricExporter` _[MetricExporter](#metricexporter)_ |  |  |  |
-| `loggers` _[TextLoggerSpec](#textloggerspec) array_ |  |  |  |
-| `structuredLoggers` _[StructuredLoggerSpec](#structuredloggerspec) array_ |  |  |  |
-| `affinity` _[Affinity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#affinity-v1-core)_ |  |  |  |
-| `nativeTransport` _[RPCTransportSpec](#rpctransportspec)_ | Component config for native RPC bus transport. |  |  |
-| `serviceType` _[ServiceType](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#servicetype-v1-core)_ |  |  |  |
-| `minPort` _integer_ |  | 32000 |  |
-| `portCount` _integer_ | Number of ports to allocate for balancing service. | 20 |  |
-| `role` _string_ |  | default | MinLength: 1 <br /> |
 
 
 #### TabletBalancerSpec
@@ -3050,7 +2995,6 @@ _Appears in:_
 - [RemoteExecNodesSpec](#remoteexecnodesspec)
 - [RemoteTabletNodesSpec](#remotetabletnodesspec)
 - [SchedulersSpec](#schedulersspec)
-- [TCPProxiesSpec](#tcpproxiesspec)
 - [TabletBalancerSpec](#tabletbalancerspec)
 - [TabletNodesSpec](#tabletnodesspec)
 - [YQLAgentSpec](#yqlagentspec)
@@ -3280,7 +3224,6 @@ _Appears in:_
 - [RemoteExecNodesSpec](#remoteexecnodesspec)
 - [RemoteTabletNodesSpec](#remotetabletnodesspec)
 - [SchedulersSpec](#schedulersspec)
-- [TCPProxiesSpec](#tcpproxiesspec)
 - [TabletBalancerSpec](#tabletbalancerspec)
 - [TabletNodesSpec](#tabletnodesspec)
 - [YQLAgentSpec](#yqlagentspec)
@@ -3493,7 +3436,6 @@ _Appears in:_
 | `masterCaches` _[MasterCachesSpec](#mastercachesspec)_ |  |  |  |
 | `httpProxies` _[HTTPProxiesSpec](#httpproxiesspec) array_ |  |  | MinItems: 1 <br /> |
 | `rpcProxies` _[RPCProxiesSpec](#rpcproxiesspec) array_ |  |  |  |
-| `tcpProxies` _[TCPProxiesSpec](#tcpproxiesspec) array_ |  |  |  |
 | `kafkaProxies` _[KafkaProxiesSpec](#kafkaproxiesspec) array_ |  |  |  |
 | `dataNodes` _[DataNodesSpec](#datanodesspec) array_ |  |  | MinItems: 1 <br /> |
 | `execNodes` _[ExecNodesSpec](#execnodesspec) array_ |  |  |  |

@@ -102,11 +102,6 @@ type RPCProxyServer struct {
 	PublicBusServer *BusServer `yson:"public_bus_server,omitempty"`
 }
 
-type TCPProxyServer struct {
-	CommonServer
-	Role string `yson:"role"`
-}
-
 type KafkaProxyServer struct {
 	CommonServer
 	Role string `yson:"role"`
@@ -195,28 +190,11 @@ func getRPCProxyServerCarcass(spec *ytv1.RPCProxiesSpec) (RPCProxyServer, error)
 	return c, nil
 }
 
-func getTCPProxyLogging(spec *ytv1.TCPProxiesSpec) Logging {
-	return createLogging(
-		&spec.InstanceSpec,
-		consts.GetServiceKebabCase(consts.TcpProxyType),
-		[]ytv1.TextLoggerSpec{defaultInfoLoggerSpec(), defaultStderrLoggerSpec()})
-}
-
 func getKafkaProxyLogging(spec *ytv1.KafkaProxiesSpec) Logging {
 	return createLogging(
 		&spec.InstanceSpec,
 		consts.GetServiceKebabCase(consts.KafkaProxyType),
 		[]ytv1.TextLoggerSpec{defaultInfoLoggerSpec(), defaultStderrLoggerSpec(), defaultDebugLoggerSpec()})
-}
-
-func getTCPProxyServerCarcass(spec *ytv1.TCPProxiesSpec) (TCPProxyServer, error) {
-	var c TCPProxyServer
-
-	c.MonitoringPort = ptr.Deref(spec.InstanceSpec.MonitoringPort, consts.TCPProxyMonitoringPort)
-	c.Role = spec.Role
-	c.Logging = getTCPProxyLogging(spec)
-
-	return c, nil
 }
 
 func getKafkaProxyServerCarcass(spec *ytv1.KafkaProxiesSpec) (KafkaProxyServer, error) {

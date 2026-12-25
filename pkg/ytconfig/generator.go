@@ -364,10 +364,6 @@ func (g *Generator) GetRPCProxiesServiceName(role string) string {
 	return g.GetComponentLabeller(consts.RpcProxyType, role).GetBalancerServiceName()
 }
 
-func (g *Generator) GetTCPProxiesServiceName(role string) string {
-	return g.GetComponentLabeller(consts.TcpProxyType, role).GetBalancerServiceName()
-}
-
 func (g *Generator) GetKafkaProxiesServiceName(role string) string {
 	return g.GetComponentLabeller(consts.KafkaProxyType, role).GetBalancerServiceName()
 }
@@ -881,30 +877,6 @@ func getOauthService(oauthServiceSpec ytv1.OauthServiceSpec) OauthService {
 
 func (g *Generator) GetRPCProxyConfig(spec ytv1.RPCProxiesSpec) ([]byte, error) {
 	c, err := g.getRPCProxyConfigImpl(&spec)
-	if err != nil {
-		return []byte{}, err
-	}
-
-	return marshallYsonConfig(c)
-}
-
-func (g *Generator) getTCPProxyConfigImpl(spec *ytv1.TCPProxiesSpec) (TCPProxyServer, error) {
-	c, err := getTCPProxyServerCarcass(spec)
-	if err != nil {
-		return TCPProxyServer{}, err
-	}
-
-	g.fillCommonService(&c.CommonServer, &spec.InstanceSpec, consts.TcpProxyType)
-
-	return c, nil
-}
-
-func (g *Generator) GetTCPProxyConfig(spec ytv1.TCPProxiesSpec) ([]byte, error) {
-	if g.ytsaurus.Spec.TCPProxies == nil {
-		return []byte{}, nil
-	}
-
-	c, err := g.getTCPProxyConfigImpl(&spec)
 	if err != nil {
 		return []byte{}, err
 	}
@@ -1513,10 +1485,6 @@ func (g *Generator) GetComponentNames(component consts.ComponentType) ([]string,
 		for _, spec := range g.ytsaurus.Spec.TabletNodes {
 			names = append(names, spec.Name)
 		}
-	case consts.TcpProxyType:
-		for _, spec := range g.ytsaurus.Spec.TCPProxies {
-			names = append(names, spec.Role)
-		}
 	case consts.KafkaProxyType:
 		for _, spec := range g.ytsaurus.Spec.KafkaProxies {
 			names = append(names, spec.Role)
@@ -1623,12 +1591,6 @@ func (g *Generator) GetComponentConfig(component consts.ComponentType, name stri
 		for _, spec := range g.ytsaurus.Spec.TabletNodes {
 			if spec.Name == name {
 				return g.GetTabletNodeConfig(spec)
-			}
-		}
-	case consts.TcpProxyType:
-		for _, spec := range g.ytsaurus.Spec.TCPProxies {
-			if spec.Role == name {
-				return g.GetTCPProxyConfig(spec)
 			}
 		}
 	case consts.KafkaProxyType:

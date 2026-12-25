@@ -50,8 +50,6 @@ func ComponentCypressPath(component ComponentType) string {
 		return "//sys/scheduler/instances"
 	case TabletNodeType:
 		return "//sys/tablet_nodes"
-	case TcpProxyType:
-		return "//sys/tcp_proxies/instances"
 	case KafkaProxyType:
 		return "//sys/kafka_proxies/instances"
 	case YqlAgentType:
