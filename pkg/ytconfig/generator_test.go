@@ -385,6 +385,49 @@ func TestGetExecNodeWithoutYtsaurusConfig(t *testing.T) {
 	canonize.Assert(t, cfg)
 }
 
+func TestProxyThreadPoolSizes(t *testing.T) {
+	g := NewGenerator(getYtsaurusWithoutNodes(), testClusterDomain)
+	for _, tc := range []struct {
+		name    string
+		request string
+		limit   string
+		want    int64
+	}{
+		{"request", "4", "", 4},
+		{"request before limit", "8", "16", 8},
+		{"limit only", "", "16", 16},
+		{"below minimum", "2", "", 4},
+		{"round up to 8", "5", "", 8},
+		{"round up to 16", "9", "", 16},
+		{"above maximum", "24", "", 16},
+		{"unspecified", "", "", 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var resources corev1.ResourceRequirements
+			if tc.request != "" {
+				resources.Requests = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(tc.request)}
+			}
+			if tc.limit != "" {
+				resources.Limits = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(tc.limit)}
+			}
+
+			httpSpec := getHTTPProxySpec()
+			httpSpec.Resources = resources
+			httpConfig, err := g.getHTTPProxyConfigImpl(&httpSpec)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, httpConfig.ThreadCount)
+			require.Equal(t, tc.want, httpConfig.ClusterConnection.ThreadPoolSize)
+
+			rpcSpec := getRPCProxySpec()
+			rpcSpec.Resources = resources
+			rpcConfig, err := g.getRPCProxyConfigImpl(&rpcSpec)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, rpcConfig.WorkerThreadPoolSize)
+			require.Zero(t, rpcConfig.ClusterConnection.ThreadPoolSize)
+		})
+	}
+}
+
 func TestGetHTTPProxyConfigDisableCreateOauthUser(t *testing.T) {
 	spec := getYtsaurusWithoutNodes()
 	spec.Spec.OauthService.DisableUserCreation = ptr.To(true)

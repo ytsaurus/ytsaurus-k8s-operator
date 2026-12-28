@@ -77,6 +77,7 @@ type ProxyMemoryLimits struct {
 
 type HTTPProxyServer struct {
 	CommonServer
+	ThreadCount     int64              `yson:"thread_count,omitempty"`
 	Port            int                `yson:"port"`
 	Auth            Auth               `yson:"auth"`
 	Coordinator     Coordinator        `yson:"coordinator"`
@@ -90,6 +91,7 @@ type HTTPProxyServer struct {
 
 type RPCProxyServer struct {
 	CommonServer
+	WorkerThreadPoolSize      int64                     `yson:"worker_thread_pool_size,omitempty"`
 	Role                      string                    `yson:"role"`
 	MemoryLimits              *ProxyMemoryLimits        `yson:"memory_limits,omitempty"`
 	CypressUserManager        CypressUserManager        `yson:"cypress_user_manager"`
@@ -107,6 +109,19 @@ type KafkaProxyServer struct {
 	Role string `yson:"role"`
 	Port int    `yson:"port"`
 	Auth Auth   `yson:"auth"`
+}
+
+func getProxyThreadPoolSize(resources *corev1.ResourceRequirements) int64 {
+	cpu := getResourceQuantity(resources, corev1.ResourceCPU)
+	cores := cpu.Value()
+	switch {
+	case cores <= 4:
+		return 4
+	case cores <= 8:
+		return 8
+	default:
+		return 16
+	}
 }
 
 func getHTTPProxyLogging(spec *ytv1.HTTPProxiesSpec) Logging {
@@ -139,6 +154,9 @@ func getHTTPProxyServerCarcass(spec *ytv1.HTTPProxiesSpec) (HTTPProxyServer, err
 	if memory := getResourceQuantity(&spec.Resources, corev1.ResourceMemory); !memory.IsZero() {
 		c.MemoryLimits = &ProxyMemoryLimits{Total: memory.Value()}
 	}
+
+	c.ThreadCount = getProxyThreadPoolSize(&spec.Resources)
+	c.ClusterConnection.ThreadPoolSize = c.ThreadCount
 
 	c.Logging = getHTTPProxyLogging(spec)
 
@@ -184,6 +202,8 @@ func getRPCProxyServerCarcass(spec *ytv1.RPCProxiesSpec) (RPCProxyServer, error)
 	if memory := getResourceQuantity(&spec.Resources, corev1.ResourceMemory); !memory.IsZero() {
 		c.MemoryLimits = &ProxyMemoryLimits{Total: memory.Value()}
 	}
+
+	c.WorkerThreadPoolSize = getProxyThreadPoolSize(&spec.Resources)
 
 	c.Logging = getRPCProxyLogging(spec)
 
