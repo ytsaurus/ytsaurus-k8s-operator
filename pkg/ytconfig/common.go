@@ -85,6 +85,7 @@ type NativeClientConfig struct {
 // NYT::NCellMasterClient::TCellDirectoryConfig
 // NYT::NApi::NNative::TConnectionDynamicConfig
 type ClusterConnection struct {
+	ThreadPoolSize      int64               `yson:"thread_pool_size,omitempty"`
 	ClusterName         string              `yson:"cluster_name"`
 	PrimaryMaster       MasterCell          `yson:"primary_master"`
 	SecondaryMasters    []MasterCell        `yson:"secondary_masters,omitempty"`

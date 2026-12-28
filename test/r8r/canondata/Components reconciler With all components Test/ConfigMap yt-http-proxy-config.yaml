@@ -84,6 +84,7 @@ data:
             ];
         };
         "cluster_connection"={
+            "thread_pool_size"=4;
             "cluster_name"="test-ytsaurus";
             "primary_master"={
                 addresses=[
@@ -144,6 +145,7 @@ data:
             "k8s_pod_namespace"="{K8S_POD_NAMESPACE}";
             "physical_host"="{K8S_NODE_NAME}";
         };
+        "thread_count"=4;
         port=80;
         auth={
             "cypress_cookie_manager"={

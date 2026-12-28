@@ -84,6 +84,7 @@
         "k8s_pod_namespace"="{K8S_POD_NAMESPACE}";
         "physical_host"="{K8S_NODE_NAME}";
     };
+    "worker_thread_pool_size"=4;
     role=default;
     "cypress_user_manager"={
     };
