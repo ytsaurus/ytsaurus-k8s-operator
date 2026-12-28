@@ -50,7 +50,6 @@ type ComponentManagerStatus struct {
 	masterHotUpdate           bool // Master update uses OnDelete — skip safety steps (safe mode, snapshots, exit read-only)
 }
 
-//nolint:cyclop //shush
 func NewComponentManager(
 	ctx context.Context,
 	ytsaurus *apiProxy.Ytsaurus,
