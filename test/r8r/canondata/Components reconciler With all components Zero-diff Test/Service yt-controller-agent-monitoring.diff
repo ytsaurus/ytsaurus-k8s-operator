@@ -1,0 +1,19 @@
+--- base/Service yt-controller-agent-monitoring.yson
++++ test/Service yt-controller-agent-monitoring.yson
+@@ -1,6 +1,6 @@
+ metadata:
+   annotations:
+-    ytsaurus.tech/observed-generation: "1"
++    ytsaurus.tech/observed-generation: "2"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-controller-agent
+@@ -19,7 +19,7 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "1"
++  resourceVersion: "2"
+ spec:
+   ports:
+   - name: ytsaurus-metrics

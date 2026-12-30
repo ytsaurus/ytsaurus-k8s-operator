@@ -48,6 +48,7 @@ func NewOffshoreDataGateways(
 			Protocol:      corev1.ProtocolTCP,
 		})),
 	)
+	srv.clusterGeneration = cfgen.GetClusterGeneration()
 	return &OffshoreDataGateway{
 		serverComponent: newServerComponent(l, proxy, srv),
 

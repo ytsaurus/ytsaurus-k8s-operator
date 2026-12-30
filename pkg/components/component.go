@@ -119,6 +119,9 @@ type Component interface {
 	// NeedUpdate returns SyncStatusNeedUpdate when component needs instance update.
 	NeedUpdate() ComponentStatus
 
+	// SyncObservedGeneration acknowledges unchanged instance hashes without a restart or readiness transition.
+	SyncObservedGeneration(ctx context.Context) error
+
 	// ArePodsReady returns:
 	// - SyncStatusBlocked when component have not enough running pods, or too many pods
 	// - SyncStatusStarted when component have enough running pods, but not enough ready pods
@@ -268,6 +271,10 @@ func (c *component) UpdatePreCheck(ctx context.Context) ComponentStatus {
 	return ComponentStatusReady()
 }
 
+func (c *component) SyncObservedGeneration(ctx context.Context) error {
+	return nil
+}
+
 func (c *component) GetReadyCondition() ComponentStatus {
 	cond := c.owner.GetStatusCondition(c.labeller.GetReadyCondition())
 	switch {
@@ -320,6 +327,10 @@ func (c *serverComponent) NeedUpdate() ComponentStatus {
 	return c.server.needUpdate()
 }
 
+func (c *serverComponent) SyncObservedGeneration(ctx context.Context) error {
+	return c.server.syncObservedGeneration(ctx)
+}
+
 func (c *serverComponent) ArePodsReady(ctx context.Context) (ComponentStatus, error) {
 	return arePodsReady(ctx, c.server, c.labeller, nil)
 }
@@ -329,11 +340,15 @@ func (c *serverComponent) GetImageHeaterTarget() *ImageHeaterTarget {
 }
 
 func (c *microserviceComponent) NeedSync() bool {
-	return c.microservice.needSync()
+	return c.microservice.needSync(c.IsUpdatingResources())
 }
 
 func (c *microserviceComponent) NeedUpdate() ComponentStatus {
 	return c.microservice.needUpdate()
+}
+
+func (c *microserviceComponent) SyncObservedGeneration(ctx context.Context) error {
+	return c.microservice.syncObservedGeneration(ctx)
 }
 
 func (c *microserviceComponent) ArePodsReady(ctx context.Context) (ComponentStatus, error) {

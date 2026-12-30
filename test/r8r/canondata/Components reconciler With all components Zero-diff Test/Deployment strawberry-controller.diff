@@ -1,0 +1,20 @@
+--- base/Deployment strawberry-controller.yson
++++ test/Deployment strawberry-controller.yson
+@@ -3,7 +3,7 @@
+     extra-pod-annotation: "true"
+     ytsaurus.tech/config-overrides-version: "1"
+     ytsaurus.tech/instance-hash: <censored>
+-    ytsaurus.tech/observed-generation: "1"
++    ytsaurus.tech/observed-generation: "2"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-strawberry-controller
+@@ -21,7 +21,7 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "1"
++  resourceVersion: "2"
+ spec:
+   replicas: 1
+   selector:

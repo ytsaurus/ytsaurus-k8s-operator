@@ -1,0 +1,18 @@
+--- base/ConfigMap yt-rpc-proxy-config.yson
++++ test/ConfigMap yt-rpc-proxy-config.yson
+@@ -164,7 +164,7 @@
+     extra-pod-annotation: "true"
+     ytsaurus.tech/config-hash: <censored>
+     ytsaurus.tech/config-overrides-version: "1"
+-    ytsaurus.tech/observed-generation: "1"
++    ytsaurus.tech/observed-generation: "2"
+   generation: 1
+   labels:
+     app.kubernetes.io/component: yt-rpc-proxy
+@@ -182,5 +182,5 @@
+     kind: Ytsaurus
+     name: test-ytsaurus
+     uid: ""
+-  resourceVersion: "1"
++  resourceVersion: "2"
+ 

@@ -49,6 +49,7 @@ func NewRemoteDataNodes(
 			Protocol:      corev1.ProtocolTCP,
 		})),
 	)
+	srv.clusterGeneration = cfgen.GetClusterGeneration()
 	return &RemoteDataNode{
 		serverComponent: newServerComponent(l, proxy, srv),
 

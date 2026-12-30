@@ -115,4 +115,4 @@ metadata:
     kind: Ytsaurus
     name: test-ytsaurus
     uid: ""
-  resourceVersion: "2"
+  resourceVersion: "4"

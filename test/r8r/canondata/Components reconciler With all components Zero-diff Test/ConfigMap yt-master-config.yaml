@@ -307,7 +307,7 @@ metadata:
     extra-pod-annotation: "true"
     ytsaurus.tech/config-hash: <censored>
     ytsaurus.tech/config-overrides-version: "1"
-    ytsaurus.tech/observed-generation: "1"
+    ytsaurus.tech/observed-generation: "2"
   generation: 1
   labels:
     app.kubernetes.io/component: yt-master
@@ -325,4 +325,4 @@ metadata:
     kind: Ytsaurus
     name: test-ytsaurus
     uid: ""
-  resourceVersion: "1"
+  resourceVersion: "2"
